@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------
+# Large media — kept out of Git on purpose.
+# The demo videos are linked from the README instead (YouTube).
+# Remove these lines if you decide to track them via Git LFS.
+# ---------------------------------------------------------------
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# Team presentation (7 MB binary, team-authored).
+# Delete this line if you want it in the repo.
+*.pptx
+*.ppt
+
+# ---------------------------------------------------------------
+# Arduino / ESP32 build output
+# ---------------------------------------------------------------
+build/
+*.bin
+*.elf
+*.map
+*.hex
+*.uf2
+.build/
+*.d
+*.o
+
+# arduino-cli / IDE 2.x local config
+.theia/
+.arduinoIDE/
+sketch.yaml.bak
+
+# ---------------------------------------------------------------
+# Editors / IDEs
+# ---------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+\#*\#
+
+# ---------------------------------------------------------------
+# OS cruft
+# ---------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.Spotlight-V100
+.Trashes
+
+# ---------------------------------------------------------------
+# Secrets — nothing here today, but keep the guard in place
+# ---------------------------------------------------------------
+secrets.h
+credentials.h
+arduino_secrets.h
+.env
+*.pem
+*.key
