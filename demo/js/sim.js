@@ -14,6 +14,7 @@ export class Sim {
     this.emit = emit; this.t = 0; this.acc = 0;
     this.pad = { rt: 0, lt: 0, d: 0, rb: false };
     this.estop = true;               // loop closed
+    this.wdog = true;                // false only in the comparison: a board with no watchdog chip
     this.frozen = false; this.lastKick = 0; this.lastLoop = 0; this.coilSince = 0;
     this.auto = false; this.lastRb = false;
     this.gpio = [0, 0, 0]; this.relay = [0, 0, 0]; this.relayAt = [0, 0, 0];
@@ -22,7 +23,7 @@ export class Sim {
     this.car = { x: 0, z: 0, h: 0, v: 0, st: 0, a: 0, thr: 0, brk: 0, dir: 0 };
   }
   get kickAge() { return this.t - this.lastKick; }
-  get coil() { return this.estop && this.kickAge < 100; }
+  get coil() { return this.estop && (this.kickAge < 100 || !this.wdog); }
   log(m, k) { this.emit('log', m, k); }
   goManual(why) {
     this.gpio = [0, 0, 0];
@@ -69,7 +70,8 @@ export class Sim {
     c.dir = e[4] < 2300 ? -1 : e[4] > 2700 ? 1 : 0;
     const on = this.relay[0] || this.relay[1];
     this.manualFor = on ? 0 : this.manualFor + dt;
-    this.driver += ((!on && c.v > .05 && this.manualFor > .45 ? .62 : 0) - this.driver) * Math.min(1, dt * 6);
+    const pressing = on ? this.frozen && !this.wdog && this.kickAge > 550 : this.manualFor > .45;
+    this.driver += ((pressing && c.v > .05 ? .62 : 0) - this.driver) * Math.min(1, dt * 6);
     let a = c.thr * 6.2 * Math.max(0, 1 - c.v / 48) - c.brk * 9.5 - .0011 * c.v * c.v - (c.v > .02 ? .22 : 0);
     let v = c.v + a * dt; if (v < 0 || (c.brk > .1 && v < .05)) { v = 0; a = 0; }
     c.a += (a - c.a) * Math.min(1, dt * 8); c.v = v;

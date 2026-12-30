@@ -6,6 +6,8 @@
 
 | Key | Action |
 |---|---|
+| T | Presenter mode: Right or Page Down for the next step, Left or Page Up to go back, Esc to end. Slide clickers work |
+| K | Run the same freeze twice, without and with the watchdog |
 | P, L | Play the film, loop it (any other key stops it) |
 | W, S | Gas, brake |
 | A, D | Steer |
@@ -18,6 +20,8 @@
 The interface is frosted glass drawn by `js/hud.js`: it blurs and bends the live scene, and every panel moves on springs. The words and buttons on top are HTML in `index.html`. The controller is `js/pad.js`: its outline is turned into a distance map so the same glass shader can draw it. The view switch, menu and slider fade out when the mouse is still. Sound, quality, camera and film loop are in the menu at top left.
 
 Board and In the car take place in a studio, Drive on the sunset track; both are in `js/world.js`. Changing place melts from one to the other (`melt` in `js/post.js`). The car body turning to glass is in `js/car.js`.
+
+**Presenter mode:** the words, scenes and order are in `js/talk.js`. Edit them there, then rebuild the offline file. Click any part of the board to glide in on it; click it again, or press Esc, to glide back.
 
 The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
 
