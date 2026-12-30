@@ -30,4 +30,5 @@ The board, parts and copper come from `hardware/rev1`. The control rules copy `C
 - Car: "Car Concept" by Eric Chadwick (Khronos glTF Sample Assets), from a public-domain model by Unity Fan. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: logos removed, repainted, simplified.
 - Sky (belfast_sunset_puresky), trees, asphalt, grass and barriers: [Poly Haven](https://polyhaven.com), CC0.
 - Circuit part models: KiCad libraries, CC BY-SA 4.0 with the KiCad library exception.
+- Sound: synthesised live in `js/sound.js`, no recordings.
 - Type: Inter and Inter Tight, SIL Open Font License 1.1.

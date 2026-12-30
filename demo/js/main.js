@@ -27,7 +27,7 @@ async function start() {
   // ---------- simulation and messages
   let cmp = null, talk = null, pulse = 0, view = 'board', slow = 1, thaw = 0, dropped = false, shake = 0, film = null, camMode = 0;
   const msg = { t: '', k: '' }, log = (m, k = '') => { msg.t = m; msg.k = k; $('log').textContent = m; };
-  const sim = new Sim((e, a, b) => { if (e === 'log') log(a, b); else if (e === 'relay') { board.kick(a); if (a === 0) { snd.relay(b); shake = 1; } else setTimeout(() => snd.relay(b), a * 16); } else if (e === 'refused') snd.nope(); });
+  const sim = new Sim((e, a, b) => { if (e === 'log') log(a, b); else if (e === 'relay') { board.kick(a); snd.relay(b, a); } else if (e === 'refused') snd.nope(); });
   let snap = true; const home = () => { Object.assign(sim.car, { x: START.x, z: START.z, h: START.h, v: 0, st: 0, a: 0, thr: 0, brk: 0, yaw: 0 }); snap = true; }; home(); log('Ready. Press RB to hand the car to the controller.');
 
   // ---------- input
@@ -53,8 +53,8 @@ async function start() {
   }
 
   // ---------- safety buttons
-  function estop() { if (cmp) cmpStop(); poke(); sim.estop = !sim.estop; delete latch.rt; delete latch.lt; snd.wake(); snd.slam(); shake = 1.4; press($('stop'), !sim.estop); $('stop').setAttribute('aria-label', sim.estop ? 'Emergency stop' : 'Release the emergency stop'); if (!sim.auto) log(sim.estop ? 'Reset. The relays stay off until you press RB.' : 'Emergency stop. Relay power is cut.', sim.estop ? '' : 'warn'); }
-  function freeze() { snd.wake(); if (sim.frozen) return; snd.button(); poke(); sim.frozen = true; dropped = !sim.coil; thaw = 0; log(sim.auto ? 'Firmware hung. The last voltages are still on the wires.' : 'Firmware hung while on the real pedals.', 'warn'); }
+  function estop() { if (cmp) cmpStop(); poke(); sim.estop = !sim.estop; delete latch.rt; delete latch.lt; snd.wake(); sim.estop ? snd.reset() : snd.slam(); press($('stop'), !sim.estop); $('stop').setAttribute('aria-label', sim.estop ? 'Emergency stop' : 'Release the emergency stop'); if (!sim.auto) log(sim.estop ? 'Reset. The relays stay off until you press RB.' : 'Emergency stop. Relay power is cut.', sim.estop ? '' : 'warn'); }
+  function freeze() { snd.wake(); if (sim.frozen) return; snd.ice(); poke(); sim.frozen = true; dropped = !sim.coil; thaw = 0; log(sim.auto ? 'Firmware hung. The last voltages are still on the wires.' : 'Firmware hung while on the real pedals.', 'warn'); }
   $('stop').onclick = estop; $('freeze').onclick = freeze; $('snd').onclick = e => { snd.wake(); const m = e.currentTarget.getAttribute('aria-pressed') === 'true'; press(e.currentTarget, !m); snd.mute(m); };
   const menuSet = v => { menu = v; $('menuBox').inert = !v; $('menu').inert = v; $('menu').setAttribute('aria-expanded', v); }; $('menu').onclick = () => { snd.wake(); snd.button(); menuSet(!menu); }; $('hide').onclick = () => { menuSet(false); document.body.classList.add('clean'); };
   const seeSet = v => { car.st.ghost = v ? 1 : 0; car.st.open = view === 'car' && !v ? 1 : 0; press($('see'), v); }; $('see').onclick = () => { snd.whoosh(); seeSet(!car.st.ghost); }; $('home').onclick = () => { home(); log('Back at the start line.'); }; $('cam').onclick = nextCam;
