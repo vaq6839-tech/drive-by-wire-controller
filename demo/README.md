@@ -17,6 +17,8 @@
 
 The interface is frosted glass drawn by `js/hud.js`: it blurs and bends the live scene, and every panel moves on springs. The words and buttons on top are HTML in `index.html`. The controller is `js/pad.js`: its outline is turned into a distance map so the same glass shader can draw it. The view switch, menu and slider fade out when the mouse is still. Sound, quality, camera and film loop are in the menu at top left.
 
+Board and In the car take place in a studio, Drive on the sunset track; both are in `js/world.js`. Changing place melts from one to the other (`melt` in `js/post.js`). The car body turning to glass is in `js/car.js`.
+
 The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
 
 ## Credits
