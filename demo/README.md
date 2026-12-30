@@ -13,9 +13,9 @@
 | E, F | E-stop, freeze the ESP32 |
 | 1, 2, 3 | Board, in the car, drive |
 | C, X, R | Camera, see-through, restart |
-| B, M, H | Blow apart, sound, hide the instruments |
+| B, M, H | Blow apart, sound, hide the interface |
 
-The instruments are 3D objects drawn by `js/hud.js`; the controller is `js/pad.js`. The view switch, menu and fader fade out when the mouse is still. Sound, quality, camera and film loop are in the round menu button.
+The interface is frosted glass drawn by `js/hud.js`: it blurs and bends the live scene, and every panel moves on springs. The words and buttons on top are HTML in `index.html`. The controller is `js/pad.js`. The view switch, menu and slider fade out when the mouse is still. Sound, quality, camera and film loop are in the menu at top left.
 
 The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
 
@@ -24,4 +24,4 @@ The board, parts and copper come from `hardware/rev1`. The control rules copy `C
 - Car: "Car Concept" by Eric Chadwick (Khronos glTF Sample Assets), from a public-domain model by Unity Fan. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: logos removed, repainted, simplified.
 - Sky (belfast_sunset_puresky), trees, asphalt, grass and barriers: [Poly Haven](https://polyhaven.com), CC0.
 - Circuit part models: KiCad libraries, CC BY-SA 4.0 with the KiCad library exception.
-- Type: Saira and Saira Condensed, SIL Open Font License 1.1.
+- Type: Inter and Inter Tight, SIL Open Font License 1.1.
