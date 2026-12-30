@@ -15,7 +15,7 @@
 | C, X, R | Camera, see-through, restart |
 | B, M, H | Blow apart, sound, hide the interface |
 
-The interface is frosted glass drawn by `js/hud.js`: it blurs and bends the live scene, and every panel moves on springs. The words and buttons on top are HTML in `index.html`. The controller is `js/pad.js`. The view switch, menu and slider fade out when the mouse is still. Sound, quality, camera and film loop are in the menu at top left.
+The interface is frosted glass drawn by `js/hud.js`: it blurs and bends the live scene, and every panel moves on springs. The words and buttons on top are HTML in `index.html`. The controller is `js/pad.js`: its outline is turned into a distance map so the same glass shader can draw it. The view switch, menu and slider fade out when the mouse is still. Sound, quality, camera and film loop are in the menu at top left.
 
 The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
 
