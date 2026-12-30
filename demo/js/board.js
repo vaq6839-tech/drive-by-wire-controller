@@ -59,7 +59,7 @@ export async function buildBoard(load, renderer) {
     J2: () => { const sh = new THREE.Shape(), w = 4.47, h = 1.6, q = 1.3; sh.absarc(w - q, h - q + 0, q, 0, Math.PI / 2); sh.absarc(-w + q, h - q, q, Math.PI / 2, Math.PI); sh.absarc(-w + q, -h + q, q, Math.PI, Math.PI * 1.5); sh.absarc(w - q, -h + q, q, Math.PI * 1.5, Math.PI * 2); const ho = new THREE.Path(), k = .3; ho.absarc(w - q, h - q, q - k, 0, Math.PI / 2); ho.absarc(-w + q, h - q, q - k, Math.PI / 2, Math.PI); ho.absarc(-w + q, -h + q, q - k, Math.PI, Math.PI * 1.5); ho.absarc(w - q, -h + q, q - k, Math.PI * 1.5, Math.PI * 2); sh.holes.push(ho); const e = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 7.3, bevelEnabled: false, curveSegments: 10 }), mats.CAN); e.position.set(0, 1.65, -3.6); return [e, rb(8, 2.4, .5, .1, mats.CAN, 0, 1.6, -3.3), rb(6.6, .7, 5.4, .1, mats.RES, 0, 1.65, .3), rb(8.4, .25, .3, .05, mats.PIN2, 0, .14, -4)]; },
     SW: () => { const c = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.2, .9, 24), mats.RES); c.position.y = 1.85; return [rb(5.1, 1.4, 5.1, .2, mats.CAN), c, rb(7, .25, .7, .05, mats.PIN1, 0, .13, -1.88), rb(7, .25, .7, .05, mats.PIN1, 0, .13, 1.88)]; }
   };
-  const led = {}, sol = new THREE.Group(); g.add(sol);
+  const led = {}, lamps = [], sol = new THREE.Group(); g.add(sol);
   { // solder fillets, one per real pad
     const dome = new THREE.SphereGeometry(1, 20, 10, 0, 6.2832, 0, Math.PI / 2), im = new THREE.InstancedMesh(dome, mats.SOLD, data.solder.length), m = new THREE.Matrix4(); data.solder.forEach(([ref, x, y, w, h, th], i) => { const t = th ? .42 : Math.min(.34, Math.min(w, h) * .33); m.makeScale(w * .485, t, h * .485).setPosition(X(x), .0, Z(y)); im.setMatrixAt(i, m); }); im.receiveShadow = true; im.frustumCulled = false; sol.add(im);
   }
@@ -67,7 +67,7 @@ export async function buildBoard(load, renderer) {
     const o = new THREE.Group(), geo = p.m && find(p.m);
     const h = hand[p.r] || (p.r.startsWith('SW') && hand.SW);
     if (h) h().forEach(m => o.add(m)); else if (geo) geo.forEach(([q, n]) => o.add(new THREE.Mesh(q, p.r.startsWith('LED') && n.startsWith('PLASTIC-GREEN') ? mats.WHITE : pick(n, p.r)))); else return;
-    if (p.r.startsWith('LED')) { const m = new THREE.MeshStandardMaterial({ color: 0x6b1512, emissive: 0xff2a14, emissiveIntensity: 0, roughness: .3 }), q = new THREE.Mesh(new RoundedBoxGeometry(1.1, .5, .8, 2, .12), m); q.position.y = .62; o.add(q); led[p.r] = m; }
+    if (p.r.startsWith('LED')) { const m = led[p.r] = new THREE.MeshStandardMaterial({ color: 0xb98a84, emissive: 0xff2412, emissiveIntensity: 0, roughness: .5 }); o.traverse(q => { if (q.material === mats.WHITE) q.material = m; }); } // the clear lens itself lights up
     if (MARK[p.r]) { const w = p.r === 'U1' ? 3.4 : p.r === 'U2' ? 3 : 2.5, t = canvasTex(256, 128, (c) => { c.fillStyle = '#c9c2b6'; c.font = '600 46px Inter,Arial,sans-serif'; c.textAlign = 'center'; MARK[p.r].forEach((s, k, a) => c.fillText(s, 128, 64 + (k - (a.length - 1) / 2) * 50 + 16)); }), q = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .7, depthWrite: false })); const bx = new THREE.Box3().setFromObject(o); q.position.y = bx.max.y + .02; if (p.r !== 'U1') q.rotation.y = 0; if (p.r === 'U2') q.rotation.y = Math.PI / 2; o.add(q); }
     if (p.r === 'U4') { const t = canvasTex(1024, 1024, (c) => { c.fillStyle = '#3a3634'; c.textAlign = 'left'; c.font = '600 78px Inter,Arial,sans-serif'; c.fillText('ESP32-S3-WROOM-1', 110, 300); c.font = '500 54px Inter,Arial,sans-serif'; c.fillText('N8   2.4 GHz', 110, 390); c.fillText('REV 1  DRIVE-BY-WIRE', 110, 470); c.strokeStyle = '#3a3634'; c.lineWidth = 9; c.strokeRect(700, 640, 200, 200); for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) if ((a * 7 + b * 5 + a * b) % 3) c.fillRect(716 + a * 24, 656 + b * 24, 23, 23); }), q = new THREE.Mesh(new THREE.PlaneGeometry(15.4, 15.4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .6, depthWrite: false })); const bx = new THREE.Box3().setFromObject(o); q.position.set(0, bx.max.y + .02, 3); o.add(q); }
     if (/^K\d/.test(p.r)) { const t = canvasTex(256, 384, (c) => { c.fillStyle = '#8b8172'; c.textAlign = 'center'; c.font = '600 50px Inter,Arial,sans-serif'; c.fillText({ K1: 'GAS', K2: 'BRAKE', K3: 'STEER' }[p.r], 128, 200); c.font = '500 36px Inter,Arial,sans-serif'; c.fillText('5 V relay', 128, 256); }), q = new THREE.Mesh(new THREE.PlaneGeometry(6, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .7, depthWrite: false })); const bx = new THREE.Box3().setFromObject(o); q.position.y = bx.max.y + .02; o.add(q); }
@@ -79,6 +79,10 @@ export async function buildBoard(load, renderer) {
   });
   parts.forEach(p => { p.order = Math.max(0, Math.min(1, (p.x * .8 + p.y * .6) / 128)); });
   const byRef = Object.fromEntries(parts.map(p => [p.r, p]));
+
+  // LED light: a halo that faces the viewer and a red pool of light on the board. Kept out of the parts so clicks ignore them.
+  const spot = canvasTex(128, 128, (c) => { const q = c.createRadialGradient(64, 64, 0, 64, 64, 64); [[0, 1], [.12, .72], [.28, .34], [.5, .12], [.75, .03], [1, 0]].forEach(([a, b]) => q.addColorStop(a, `rgba(255,255,255,${b})`)); c.fillStyle = q; c.fillRect(0, 0, 128, 128); }), add = { map: spot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+  for (const r in led) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ ...add, color: 0xff3a22 })), f = new THREE.Mesh(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...add, color: 0xff2614 })); h.scale.setScalar(9.5); h.renderOrder = 6; f.renderOrder = 4; h.visible = f.visible = false; g.add(h, f); lamps.push({ r, p: byRef[r], h, f, a: 0 }); }
 
   // glowing copper: the real tracks of each net, with distance along the net from its source
   const flows = {};
@@ -124,8 +128,9 @@ export async function buildBoard(load, renderer) {
       const live = sim.coil ? .3 : 0; set('COIL_V', live); set('ESTOP_A', sim.estop ? .24 : .06, sim.estop ? 1 : 0); set('ESTOP_B', sim.estop ? .26 : 0); set('ESTOP_P', sim.estop ? .26 : 0); set('VIN_F', .26); set('Net-(J1-Pin_1)', .26);
       set('WDT_KICK', sim.frozen ? 0 : .35, 1.6); ['SDA0', 'SCL0', 'SDA1', 'SCL1'].forEach((n, i) => { const a = sim.frozen || !sim.auto ? 0 : .32; set(n, a, 2 + i * .2); set(n + '_5V', a, 2 + i * .2); }); ['ACC', 'BRK', 'STR'].forEach((n, i) => set('RLY_' + n, sim.gpio[i] ? .5 : 0));
       for (const n in flows) { const f = flows[n]; f.a += (f.want - f.a) * Math.min(1, dt * 14); f.me.visible = f.a > .01; f.m.uniforms.a.value = f.a; f.m.uniforms.t.value = (f.m.uniforms.t.value + dt * f.sp * .9) % 1000; }
-      const L = (n, v) => { const m = led[n]; if (m) m.emissiveIntensity += (v * 5 * power - m.emissiveIntensity) * Math.min(1, dt * 30); };
-      L('LED1', 1); L('LED2', sim.frozen ? 0 : sim.auto ? 1 : (sim.t % 1000 < 500 ? 1 : 0)); L('LED3', sim.coil ? 1 : 0); L('LED4', sim.relay[0]); L('LED5', sim.relay[1]); L('LED6', sim.relay[2]);
+      const on = {}, L = (n, v) => { on[n] = +v; };
+      L('LED1', 1); if (!sim.frozen) st.led2 = sim.auto || sim.t % 1000 < 500 ? 1 : 0; L('LED2', st.led2 || 0); /* a frozen chip leaves its pin as it was */ L('LED3', sim.coil ? 1 : 0); L('LED4', sim.relay[0]); L('LED5', sim.relay[1]); L('LED6', sim.relay[2]);
+      for (const l of lamps) { const v = on[l.r] || 0; l.a += (v - l.a) * Math.min(1, dt * (v > l.a ? 45 : 18)); const a = l.a, q = l.p.o.position; led[l.r].emissiveIntensity = a * 10; l.h.visible = l.f.visible = a > .01; l.h.position.set(q.x, q.y + 1.15, q.z); l.h.material.opacity = a * .95; l.f.position.set(q.x, q.y + .1, q.z); l.f.material.opacity = a * .85 * (1 - l.p.t); }
     },
     lod(far) { if (api._lod === far) return; api._lod = far; parts.forEach(p => p.o.visible = !far || p.big > .22); },
     shadows(on) { if (api._sh === on) return; api._sh = on; parts.forEach(p => p.o.traverse(m => { if (m.isMesh) m.castShadow = on; })); }
