@@ -27,12 +27,16 @@ const MARK = { U1: ['LMR', '33620'], U2: ['LDL1117', '33'], U5: ['LVC123'], U6: 
 export async function buildBoard(load, renderer) {
   const an = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = async (n, srgb) => { const i = await load.image(n), t = new THREE.Texture(i); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = an; t.needsUpdate = true; return t; };
-  const [data, glb, top, orm, bump, bot, botorm] = await Promise.all([load.json('board.json'), load.buffer('parts.json'), tex('top.jpg', 1), tex('top-orm.jpg'), tex('top-bump.jpg'), tex('bot.jpg', 1), tex('bot-orm.jpg')]);
+  const [data, glb, top, orm, bump, bot, botorm] = await Promise.all([load.json('board.json'), load.buffer('parts.json'), tex('top.jpg', 1), tex('top-orm.jpg'), tex('top-n.jpg'), tex('bot.jpg', 1), tex('bot-orm.jpg')]);
   const lib = {}, gltf = await new GLTFLoader().parseAsync(glb, '');
   const M = o => new THREE.MeshPhysicalMaterial(o);
+  const grain = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const q = c.getContext('2d'), d = q.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = 118 + Math.random() * 60; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } q.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  // moulded plastic and brushed metal get a fine surface grain, projected in object space so parts need no UVs
+  const G = (m, amp, sc, line) => { m.customProgramCacheKey = () => 'g' + amp + sc + line; m.onBeforeCompile = s => { s.uniforms.gT = { value: grain }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 oP;').replace('#include <begin_vertex>', '#include <begin_vertex>\noP=position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 oP;uniform sampler2D gT;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{vec2 q=oP.xz*${sc.toFixed(3)}*vec2(1.,${line ? '.02' : '1.'})+oP.y*.13;float fa=1.-smoothstep(.25,1.2,length(fwidth(q))*40.);vec2 g=vec2(texture2D(gT,q).x,texture2D(gT,q+.37).x)-.58;normal=normalize(normal+vec3(g*${amp.toFixed(3)}*fa,0.));}`); }; return m; };
   const mats = {
-    PIN1: M({ color: 0xdedbd4, metalness: 1, roughness: .26 }), PIN2: M({ color: 0xe6b95c, metalness: 1, roughness: .28 }), BODY: M({ color: 0x17151a, roughness: .55, clearcoat: .15 }), LABEL: M({ color: 0xb9b3a8, roughness: .6 }),
-    WHITE: M({ color: 0xf1ece0, roughness: .42, clearcoat: .3 }), GREEN: M({ color: 0x2f8f4a, roughness: .45, clearcoat: .25 }), CER: M({ color: 0x9c7450, roughness: .5 }), CER2: M({ color: 0x4a4648, roughness: .5 }), RES: M({ color: 0x141217, roughness: .4 }), CAN: M({ color: 0xcfcac2, metalness: 1, roughness: .33 }), PCB: M({ color: 0x141416, roughness: .5, clearcoat: .4 }), EPOX: M({ color: 0x3a3536, roughness: .6, metalness: .35 })
+    PIN1: M({ color: 0xe9e6df, metalness: 1, roughness: .19 }), PIN2: M({ color: 0xf0bd58, metalness: 1, roughness: .2 }), BODY: G(M({ color: 0x100f12, roughness: .5, clearcoat: .22, clearcoatRoughness: .5 }), .34, .55), LABEL: M({ color: 0xc4beb2, roughness: .55 }),
+    WHITE: G(M({ color: 0xefe9dc, roughness: .36, clearcoat: .4, clearcoatRoughness: .3 }), .12, .4), GREEN: G(M({ color: 0x1f8a45, roughness: .4, clearcoat: .3, clearcoatRoughness: .4 }), .16, .3), CER: G(M({ color: 0xa5764b, roughness: .4, clearcoat: .3 }), .16, 1.1), CER2: M({ color: 0x3c383b, roughness: .42 }), RES: M({ color: 0x0c0b0f, roughness: .25, clearcoat: .8 }), CAN: G(M({ color: 0xd9d5cd, metalness: 1, roughness: .27 }), .2, .5, true), PCB: M({ color: 0x0c0c0e, roughness: .42, clearcoat: .5 }), EPOX: G(M({ color: 0x2b2729, roughness: .5, metalness: .45 }), .5, .7),
+    SOLD: M({ color: 0xdfe0e2, metalness: 1, roughness: .13 })
   };
   const pick = (n, r) => n.startsWith('PIN-02') ? mats.PIN2 : n.startsWith('PIN') ? mats.PIN1 : n.startsWith('PLASTIC-WHITE') ? mats.WHITE : n.startsWith('PLASTIC-GREEN') ? mats.GREEN : n.startsWith('CAP-CERAMIC-05') ? mats.CER2 : n.startsWith('CAP') ? mats.CER : n.startsWith('RES') ? mats.RES : n.startsWith('MET') ? mats.CAN : n.startsWith('BOARD') ? mats.PCB : n.startsWith('IC-LABEL') ? mats.LABEL : mats.BODY;
   gltf.scene.children.forEach(n => { const l = []; n.traverse(m => { if (m.isMesh) l.push([toCreasedNormals(m.geometry, .6), m.material.name]); }); lib[n.name] = l; });
@@ -43,7 +47,7 @@ export async function buildBoard(load, renderer) {
   for (const [x, y] of [[4, 4], [96, 4], [4, 62], [96, 62]]) { const h = new THREE.Path(); h.absarc(X(x), -Z(y), 1.6, 0, 6.2832, true); s.holes.push(h); }
   const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 1.6, bevelEnabled: false, curveSegments: 20 }).rotateX(-Math.PI / 2).translate(0, -1.62, 0), M({ color: 0x4c6a3e, roughness: .6 })); slab.castShadow = slab.receiveShadow = true;
   const face = (up) => { const q = new THREE.ShapeGeometry(s, 20), p = q.attributes.position, u = q.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, up ? (p.getX(i) + 50) / 100 : 1 - (p.getX(i) + 50) / 100, (p.getY(i) + 40) / 80); return up ? q.rotateX(-Math.PI / 2) : q.rotateX(-Math.PI / 2).translate(0, -1.64, 0); };
-  const ft = new THREE.Mesh(face(1), M({ map: top, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, bumpMap: bump, bumpScale: 1.2, clearcoat: .35, clearcoatRoughness: .3 })); ft.receiveShadow = true;
+  const ft = new THREE.Mesh(face(1), M({ map: top, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, normalMap: bump, normalScale: new THREE.Vector2(.9, .9), clearcoat: .55, clearcoatRoughness: .16, envMapIntensity: 1.25 })); ft.receiveShadow = true;
   const fb = new THREE.Mesh(face(0), M({ map: bot, roughnessMap: botorm, metalnessMap: botorm, roughness: 1, metalness: 1, side: THREE.BackSide })); boardG.add(slab, ft, fb);
   // parts with no KiCad model: built by hand to their datasheet sizes
   const rb = (w, h, d, q, m, x = 0, y = h / 2, z = 0) => { const a = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, q), m); a.position.set(x, y, z); return a; };
@@ -53,7 +57,10 @@ export async function buildBoard(load, renderer) {
     J2: () => { const sh = new THREE.Shape(), w = 4.47, h = 1.6, q = 1.3; sh.absarc(w - q, h - q + 0, q, 0, Math.PI / 2); sh.absarc(-w + q, h - q, q, Math.PI / 2, Math.PI); sh.absarc(-w + q, -h + q, q, Math.PI, Math.PI * 1.5); sh.absarc(w - q, -h + q, q, Math.PI * 1.5, Math.PI * 2); const ho = new THREE.Path(), k = .3; ho.absarc(w - q, h - q, q - k, 0, Math.PI / 2); ho.absarc(-w + q, h - q, q - k, Math.PI / 2, Math.PI); ho.absarc(-w + q, -h + q, q - k, Math.PI, Math.PI * 1.5); ho.absarc(w - q, -h + q, q - k, Math.PI * 1.5, Math.PI * 2); sh.holes.push(ho); const e = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 7.3, bevelEnabled: false, curveSegments: 10 }), mats.CAN); e.position.set(0, 1.65, -3.6); return [e, rb(8, 2.4, .5, .1, mats.CAN, 0, 1.6, -3.3), rb(6.6, .7, 5.4, .1, mats.RES, 0, 1.65, .3), rb(8.4, .25, .3, .05, mats.PIN2, 0, .14, -4)]; },
     SW: () => { const c = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.2, .9, 24), mats.RES); c.position.y = 1.85; return [rb(5.1, 1.4, 5.1, .2, mats.CAN), c, rb(7, .25, .7, .05, mats.PIN1, 0, .13, -1.88), rb(7, .25, .7, .05, mats.PIN1, 0, .13, 1.88)]; }
   };
-  const led = {};
+  const led = {}, sol = new THREE.Group(); g.add(sol);
+  { // solder fillets, one per real pad
+    const dome = new THREE.SphereGeometry(1, 20, 10, 0, 6.2832, 0, Math.PI / 2), im = new THREE.InstancedMesh(dome, mats.SOLD, data.solder.length), m = new THREE.Matrix4(); data.solder.forEach(([ref, x, y, w, h, th], i) => { const t = th ? .42 : Math.min(.34, Math.min(w, h) * .33); m.makeScale(w * .485, t, h * .485).setPosition(X(x), .0, Z(y)); im.setMatrixAt(i, m); }); im.receiveShadow = true; im.frustumCulled = false; sol.add(im);
+  }
   data.parts.forEach((p, i) => {
     const o = new THREE.Group(), geo = p.m && find(p.m);
     const h = hand[p.r] || (p.r.startsWith('SW') && hand.SW);
@@ -83,7 +90,7 @@ export async function buildBoard(load, renderer) {
     const q2 = new THREE.BufferGeometry(); q2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q2.setAttribute('len', new THREE.Float32BufferAttribute(len, 1)); q2.setAttribute('sd', new THREE.Float32BufferAttribute(side, 2)); q2.setIndex(ix);
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(color) }, a: { value: 0 }, t: { value: 0 } },
       vertexShader: 'attribute float len;attribute vec2 sd;varying float l;varying vec2 s;void main(){l=len;s=sd;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'uniform vec3 c;uniform float a,t;varying float l;varying vec2 s;void main(){float e=1.-smoothstep(.35,1.,abs(s.x)*(1.+s.y));float p=fract(l*.075-t);float k=.32+2.4*exp(-pow((p-.5)*7.,2.));float back=mix(1.,.38,s.y);gl_FragColor=vec4(c*k*a*back*e*2.1,1.);}' });
+      fragmentShader: 'uniform vec3 c;uniform float a,t;varying float l;varying vec2 s;void main(){float e=1.-smoothstep(.35,1.,abs(s.x)*(1.+s.y));float p=fract(l*.075-t);float k=.26+3.6*exp(-pow((p-.5)*9.,2.))+1.1*exp(-pow((p-.5)*3.2,2.));float back=mix(1.,.38,s.y);gl_FragColor=vec4(c*k*a*back*e*1.9,1.);}' });
     const me = new THREE.Mesh(q2, m); me.renderOrder = 3; me.visible = false; g.add(me); flows[id] = { m, me, a: 0, want: 0, sp: 1 };
   };
   ['ACC_A', 'ACC_B', 'BRK_A', 'BRK_B', 'STR_A', 'STR_B'].forEach((n, i) => { const c = COL[sys[i]], K = 'K' + ((i >> 1) + 1); mk('SENS_' + n, r => r === 'J3', c); mk('ECU_' + n, r => r === K, c); mk('DRV_' + n, r => /^R/.test(r), c); mk('DAC_' + n, r => /^U/.test(r), c); });
@@ -99,7 +106,7 @@ export async function buildBoard(load, renderer) {
     blow(to, speed = .42) { st.target = to; st.speed = speed; },
     kick(i) { const p = byRef['K' + (i + 1)]; if (p) p.bounce = 1; },
     update(dt, sim, power = 1) {
-      if (st.explode !== st.target) { const d = st.speed * dt; st.explode += Math.max(-d, Math.min(d, st.target - st.explode)); }
+      sol.visible = st.explode < .9 || true; if (st.explode !== st.target) { const d = st.speed * dt; st.explode += Math.max(-d, Math.min(d, st.target - st.explode)); }
       for (const p of parts) {
         const s0 = p.order * .72, t = Math.max(0, Math.min(1, (st.explode - (.72 - s0) * 1) / .28)), k = ease(t);
         if (p.t !== t || p.bounce > 0) {
@@ -111,11 +118,11 @@ export async function buildBoard(load, renderer) {
       if (!sim) return; const e = sim.ecu, quiet = st.explode > .02 ? 0 : power;
       const lv = i => { const c = [[430, 1980], [790, 3900], [3520, 2090], [1530, 3000]][i]; return c ? Math.min(1, Math.abs(e[i] - c[0]) / Math.abs(c[1] - c[0])) : Math.min(1, Math.abs(e[i] - (i === 4 ? 2500 : 2570)) / 1400); };
       const set = (n, a, s = 1) => { const f = flows[n]; if (f) { f.want = a * quiet; f.sp = s; } };
-      ['ACC_A', 'ACC_B', 'BRK_A', 'BRK_B', 'STR_A', 'STR_B'].forEach((n, i) => { const on = sim.relay[i >> 1], v = lv(i), a = .34 + v * 1.1, s = .5 + v * 1.8; set('SENS_' + n, on ? 0 : a, s); set('ECU_' + n, a, s); set('DAC_' + n, on || sim.gpio[i >> 1] ? a : 0, s); set('DRV_' + n, on || sim.gpio[i >> 1] ? a : 0, s); });
+      ['ACC_A', 'ACC_B', 'BRK_A', 'BRK_B', 'STR_A', 'STR_B'].forEach((n, i) => { const on = sim.relay[i >> 1], v = lv(i), a = .4 + v * 1.35, s = .5 + v * 1.8; set('SENS_' + n, on ? 0 : a, s); set('ECU_' + n, a, s); set('DAC_' + n, on || sim.gpio[i >> 1] ? a : 0, s); set('DRV_' + n, on || sim.gpio[i >> 1] ? a : 0, s); });
       const live = sim.coil ? .55 : 0; set('COIL_V', live); set('ESTOP_A', sim.estop ? .4 : .12, sim.estop ? 1 : 0); set('ESTOP_B', sim.estop ? .5 : 0); set('ESTOP_P', sim.estop ? .5 : 0); set('VIN_F', .5); set('Net-(J1-Pin_1)', .5);
       set('WDT_KICK', sim.frozen ? 0 : .8, 2.4); ['SDA0', 'SCL0', 'SDA1', 'SCL1'].forEach((n, i) => { const a = sim.frozen || !sim.auto ? 0 : .5; set(n, a, 2 + i * .2); set(n + '_5V', a, 2 + i * .2); }); ['ACC', 'BRK', 'STR'].forEach((n, i) => set('RLY_' + n, sim.gpio[i] ? .5 : 0));
       for (const n in flows) { const f = flows[n]; f.a += (f.want - f.a) * Math.min(1, dt * 14); f.me.visible = f.a > .01; f.m.uniforms.a.value = f.a; f.m.uniforms.t.value = (f.m.uniforms.t.value + dt * f.sp * .9) % 1000; }
-      const L = (n, v) => { const m = led[n]; if (m) m.emissiveIntensity += (v * 7 * power - m.emissiveIntensity) * Math.min(1, dt * 30); };
+      const L = (n, v) => { const m = led[n]; if (m) m.emissiveIntensity += (v * 15 * power - m.emissiveIntensity) * Math.min(1, dt * 30); };
       L('LED1', 1); L('LED2', sim.frozen ? 0 : sim.auto ? 1 : (sim.t % 1000 < 500 ? 1 : 0)); L('LED3', sim.coil ? 1 : 0); L('LED4', sim.relay[0]); L('LED5', sim.relay[1]); L('LED6', sim.relay[2]);
     },
     lod(far) { if (api._lod === far) return; api._lod = far; parts.forEach(p => p.o.visible = !far || p.big > .22); },

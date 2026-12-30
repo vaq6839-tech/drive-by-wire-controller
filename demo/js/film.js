@@ -1,0 +1,24 @@
+import * as THREE from 'three';
+const V = (x, y, z) => new THREE.Vector3(x, y, z), mix = (a, b, t) => a + (b - a) * t, S = t => t * t * (3 - 2 * t), cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+// Each shot: length, what happens when it starts, and where the camera is at time t (0 to 1).
+// Board points are in millimetres from the board's corner. Car points are metres: forward, up, right.
+export function buildFilm(x) {
+  const B = (a, b, h) => x.board.g.localToWorld(V(a - 50, h, b - 40)), C = (f, u, r) => x.car.g.localToWorld(V(f, u, r)), { sim, board, car } = x, l3 = (a, b, t) => V(mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t));
+  const at = (sx, v, z = -62, h = Math.PI) => { Object.assign(sim.car, { x: sx, z, h, v, st: 0, yaw: 0 }); x.snap(); };
+  const drive = (d, sx, v, cam, more = {}) => ({ d, on() { at(sx, v); x.pad.rt = .75; x.pad.lt = 0; car.st.open = 0; more.on?.(); }, cam, ...more.x });
+  const road = { board: false };
+  return [
+    { d: 4.4, cap: ['Drive-by-wire controller', 'Rev 1'], on() { x.home(); sim.estop = true; board.st.explode = board.st.target = 0; x.boardTo(0, true); car.st.open = car.st.ghost = 0; car.st.lights = 0; if (sim.auto) x.rb(); x.pad.rt = x.pad.lt = 0; }, cam: t => ({ p: B(mix(-4, 26, t), mix(86, 82, t), mix(25, 20, t)), t: B(mix(17, 48, t), 53, 2), f: 30, ap: 1.0, fo: B(mix(18, 46, t), 57, 6) }) },
+    { d: 3.4, on() { }, cam: t => { const p = B(mix(92, 74, S(t)), mix(34, 46, t), mix(15, 21, t)); return { p, t: B(mix(66, 53, S(t)), mix(14, 13, t), 2), f: 32, ap: 1.4, fo: B(mix(62, 54, t), 18, 3) }; }, end() { board.blow(1, 3.2); x.whoosh(); } },
+    { d: 6.2, cap: ['118 parts', 'placed on a 100 by 80 mm board'], on() { board.blow(1, 3.2); }, tick(t) { if (t > .16 && board.st.target > .5) board.blow(0, .235); }, cam: t => { const a = mix(-.55, .5, S(t)), c = board.g.position; return { p: V(c.x + Math.sin(.7 + a) * mix(6.6, 5.2, t), c.y + mix(1.5, .5, t), c.z + Math.cos(.7 + a) * mix(6.6, 5.2, t)), t: V(c.x, c.y + mix(.25, -.05, t), c.z), f: 36, ap: .55, fo: c.clone() }; } },
+    { d: 4, cap: ['Three relays decide who drives', ''], on() { board.st.explode = board.st.target = 0; }, tick(t) { if (t > .28 && !sim.auto && !x._r) { x._r = 1; x.rb(); } if (t > .4) x.pad.rt = cl((t - .4) * 4) * .9; }, cam: t => ({ p: B(mix(-6, 12, t), mix(96, 90, t), mix(34, 27, t)), t: B(mix(40, 46, t), 60, 0), f: 34, ap: .9, fo: B(mix(24, 44, t), 60, 4) }), end() { x._r = 0; x.pad.rt = 0; } },
+    { d: 4.2, on() { if (sim.auto) x.rb(); at(47, 0); car.st.lights = 0; x.boardTo(0, false); }, tick(t) { if (t > .3) { if (!car.st.lights) x.click(); car.st.lights = 1; } }, cam: t => ({ p: C(mix(5.4, 4.7, S(t)), mix(.42, .62, t), mix(-3.4, -1.7, S(t))), t: C(.9, .62, -.1), f: 34, ap: .5, fo: C(2, .7, -.7) }) },
+    { d: 6, cap: ['It sits between the pedals', 'and the car’s computer'], on() { x.boardTo(1); car.st.open = 1; x.whoosh(); }, tick(t) { if (t > .52) car.st.ghost = 1; }, cam: t => ({ p: C(mix(4.9, 3.45, S(t)), mix(2.3, 1.75, S(t)), mix(2.3, .85, S(t))), t: C(mix(1.4, 1.75, S(t)), mix(1.05, .94, S(t)), 0), f: 34, ap: .55, fo: C(1.84, .98, 0) }) },
+    { d: 4.4, cap: ['Six wires', 'gas, brake and steering, two of each'], on() { x.rb(); }, tick(t) { x.pad.rt = .5 + .5 * Math.sin(t * 9); x.pad.d = t > .5 ? 1 : -1; }, cam: t => ({ p: C(mix(2.5, 1.95, S(t)), mix(1.35, 1.52, t), mix(-.62, .78, S(t))), t: C(1.76, .93, mix(-.06, .14, S(t))), f: 34, ap: .75, fo: C(1.84, 1.0, 0) }), end() { x.pad.d = 0; x.pad.rt = 0; car.st.open = 0; car.st.ghost = 0; } },
+    drive(2.9, 84, 13, t => ({ p: C(mix(-3.6, -2.6, t), .36, mix(-2.1, -1.75, t)), t: C(2.5, .62, -.5), f: 40, blur: 1, ap: .25, fo: C(-1, .5, -.9) }), { on() { if (!sim.auto) x.rb(); car.st.open = car.st.ghost = 0; } }),
+    drive(2.8, 62, 20, t => ({ p: C(mix(5.8, 4.4, t), .5, mix(1.9, 2.5, t)), t: C(0, .7, 0), f: 38, blur: 1, ap: .2, fo: C(1.5, .6, .6) }), { x: { cap: ['The controller sends the signals', 'the car obeys'] } }),
+    drive(2.8, 60, 26, t => ({ p: C(-8.6, mix(4.6, 1.5, S(t)), mix(-1.6, 0, S(t))), t: C(6, .9, 0), f: 46, blur: 1.1, ap: 0 })),
+    { d: 6.2, cap: ['If the chip freezes', 'the real pedals are back in 100 ms'], on() { at(30, 21); x.pad.rt = .6; car.st.ghost = 1; }, tick(t) { if (t > .12 && !x._f) { x._f = 1; x.freeze(); } }, cam: t => ({ p: C(mix(3.8, 3.0, S(t)), mix(1.5, 1.35, t), mix(2.2, 1.3, S(t))), t: C(1.55, .74, .28), f: 38, blur: .8, ap: .35, fo: C(1.8, .95, 0) }), end() { x._f = 0; x.pad.rt = 0; car.st.ghost = 0; } },
+    { d: 5, cap: ['Drive-by-wire controller', 'Rev 1'], on() { x.thaw(); if (sim.auto) x.rb(); at(-14, 7); x.pad.rt = 0; }, cam: t => { const p = V(mix(-4, -2, t), mix(.5, 1.05, S(t)), mix(-57.6, -57.2, t)); return { p, t: C(-1, mix(.9, 1.1, t), 0), f: 34, ap: .4, fo: C(0, .7, 0), fade: cl((t - .8) * 5) }; } }
+  ];
+}

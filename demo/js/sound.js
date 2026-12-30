@@ -29,3 +29,13 @@ export function drive(v, thr) {
   motor.g.gain.setTargetAtTime(v < .1 && thr < .02 ? 0 : .035 + thr * .12 + Math.min(v, 30) * .0014, t, .08);
   wind.ng.gain.setTargetAtTime(Math.min(v / 40, 1) ** 2 * .32, t, .1); wind.bp.frequency.setTargetAtTime(350 + v * 22, t, .1);
 }
+
+// film score: slow chords, a soft pulse and low hits, all synthesised
+let sc = null;
+export function score(play) {
+  if (sc) { const o = sc; sc = null; clearInterval(o.id); o.g.gain.setTargetAtTime(0, ac.currentTime, .7); setTimeout(() => o.g.disconnect(), 4000); } if (!play || !ac) return;
+  const g = ac.createGain(), lp = ac.createBiquadFilter(), dl = ac.createDelay(1), fb = ac.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(.5, ac.currentTime, 1.2); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = .6; lp.frequency.linearRampToValueAtTime(2600, ac.currentTime + 34); dl.delayTime.value = .41; fb.gain.value = .42; lp.connect(g); lp.connect(dl); dl.connect(fb).connect(dl); dl.connect(g); g.connect(out);
+  const C = [[45, 57, 60, 64, 71], [41, 53, 60, 64, 69], [48, 55, 60, 67, 71], [43, 55, 59, 62, 69]], hz = m => 440 * 2 ** ((m - 69) / 12); let bar = 0, next = ac.currentTime + .05; const BL = 3.6;
+  const note = (f, t, d, v, ty) => { for (const k of [-4, 4]) { const o = ac.createOscillator(), q = ac.createGain(); o.type = ty; o.frequency.value = f; o.detune.value = k; q.gain.setValueAtTime(0, t); q.gain.linearRampToValueAtTime(v, t + d * .3); q.gain.linearRampToValueAtTime(0, t + d); o.connect(q).connect(lp); o.start(t); o.stop(t + d + .05); } };
+  const tickf = () => { while (next < ac.currentTime + 1) { const c = C[bar % 4]; c.forEach((m, i) => note(hz(m), next, BL * 1.25, i ? .035 : .075, i ? 'sawtooth' : 'triangle')); if (bar > 1) for (let i = 0; i < 12; i++) { const t = next + i * BL / 12, o = ac.createOscillator(), q = ac.createGain(); o.type = 'triangle'; o.frequency.value = hz(c[1 + i % 4] + 12); q.gain.setValueAtTime(.055, t); q.gain.exponentialRampToValueAtTime(.0005, t + .28); o.connect(q).connect(lp); o.start(t); o.stop(t + .3); } if (bar > 0) { const o = ac.createOscillator(), q = ac.createGain(); o.frequency.setValueAtTime(92, next); o.frequency.exponentialRampToValueAtTime(34, next + .5); q.gain.setValueAtTime(.55, next); q.gain.exponentialRampToValueAtTime(.001, next + 1.1); o.connect(q).connect(g); o.start(next); o.stop(next + 1.2); } next += BL; bar++; } }; tickf(); sc = { g, id: setInterval(tickf, 300) };
+}

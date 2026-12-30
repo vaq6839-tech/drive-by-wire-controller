@@ -1,139 +1,143 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Sim, CH } from './sim.js';
-import { buildWorld, skyEnv, START } from './world.js';
+import { buildWorld, START, SUN, DISC } from './world.js';
 import { buildBoard, about } from './board.js';
 import { buildCar } from './car.js';
 import { buildPad } from './pad.js';
+import { Post } from './post.js';
+import { buildFilm } from './film.js';
 import * as snd from './sound.js';
 
-const $ = i => document.getElementById(i), V3 = (x, y, z) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const files = ['board.json', 'parts.json', 'top.jpg', 'top-orm.jpg', 'top-bump.jpg', 'bot.jpg', 'bot-orm.jpg']; let got = 0;
-const raw = async n => { let b; if (self.ASSETS) b = Uint8Array.from(atob(self.ASSETS[n]), c => c.charCodeAt(0)).buffer; else { const r = await fetch(n); if (!r.ok) throw new Error(n + ' did not load'); b = await r.arrayBuffer(); } $('bar').style.width = ++got / files.length * 100 + '%'; return b; };
-const load = { json: async n => JSON.parse(new TextDecoder().decode(await raw(n))), buffer: async n => Uint8Array.from(atob((await load.json(n)).b64), c => c.charCodeAt(0)).buffer, image: async n => createImageBitmap(new Blob([await raw(n)], { type: 'image/jpeg' }), { imageOrientation: 'flipY' }) };
+const $ = i => document.getElementById(i), V3 = (x, y, z) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), press = (e, v) => e.setAttribute('aria-pressed', !!v);
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches, Q = new URLSearchParams(location.search);
+const NF = 17; let got = 0; const kind = n => n.endsWith('webp') ? 'image/webp' : 'image/jpeg';
+const raw = async n => { let b; if (self.ASSETS) b = Uint8Array.from(atob(self.ASSETS[n]), c => c.charCodeAt(0)).buffer; else { const r = await fetch(n); if (!r.ok) throw new Error(n + ' did not load'); b = await r.arrayBuffer(); } $('bar').style.width = Math.min(100, ++got / NF * 100) + '%'; return b; };
+const load = { json: async n => JSON.parse(new TextDecoder().decode(await raw(n))), image: async n => createImageBitmap(new Blob([await raw(n)], { type: kind(n) }), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), buffer: async n => Uint8Array.from(atob((await load.json(n)).b64), c => c.charCodeAt(0)).buffer };
 
 async function start() {
-  const canvas = $('c'), renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
-  await Promise.race([document.fonts.load('700 40px "Barlow Condensed"'), new Promise(r => setTimeout(r, 1500))]).catch(() => { });
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, .05, 1800), env = skyEnv(renderer); scene.environment = env; scene.environmentIntensity = .8;
-  const world = buildWorld(scene), board = await buildBoard(load, renderer), car = buildCar(), pad = buildPad(env); scene.add(car.g, board.g);
-  const fill = new THREE.DirectionalLight(0xfff0dc, 0); scene.add(fill, fill.target);
+  const canvas = $('c'), renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.info.autoReset = false;
+  await Promise.race([Promise.all(['700 40px "Barlow Condensed"', '600 40px Barlow'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => { });
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, .06, 1800), world = await buildWorld(scene, load), env = world.env(renderer); scene.environment = env; scene.environmentIntensity = 1.2;
+  const [board, car] = await Promise.all([buildBoard(load, renderer), buildCar(load)]), pad = buildPad(env); scene.add(car.g, board.g); const fill = new THREE.DirectionalLight(0xffe3c4, 0); scene.add(fill, fill.target);
+  const post = new Post(renderer, scene, cam);
 
   // ---------- simulation and messages
-  let view = 'board', see = false, slow = 1, thaw = 0, dropped = false, shake = 0;
+  let view = 'board', slow = 1, thaw = 0, dropped = false, shake = 0, film = null, camMode = 0;
   const log = (m, k = '') => { $('log').textContent = m; $('log').className = k; };
   const sim = new Sim((e, a, b) => { if (e === 'log') log(a, b); else if (e === 'relay') { board.kick(a); if (a === 0) { snd.relay(b); shake = 1; } else setTimeout(() => snd.relay(b), a * 16); } else if (e === 'refused') snd.nope(); });
-  const home = () => { Object.assign(sim.car, { x: START.x, z: START.z, h: START.h, v: 0, st: 0, a: 0, thr: 0, brk: 0 }); snap = true; };
-  let snap = true; home(); log('Ready. Press RB to hand the car to the controller.');
+  let snap = true; const home = () => { Object.assign(sim.car, { x: START.x, z: START.z, h: START.h, v: 0, st: 0, a: 0, thr: 0, brk: 0, yaw: 0 }); snap = true; }; home(); log('Ready. Press RB to hand the car to the controller.');
 
-  // ---------- input: on-screen pad, with the keyboard as backup
-  const inp = { rt: 0, lt: 0, l: 0, r: 0, rb: 0 }, held = new Map(), latch = {}, keys = {}, out = { rt: 0, lt: 0 };
-  const KEY = { w: 'rt', arrowup: 'rt', s: 'lt', arrowdown: 'lt', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', ' ': 'rb' };
-  const box = $('pad'), at = e => { const r = box.getBoundingClientRect(); return pad.pick((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); };
-  let lastTap = { id: '', t: 0 };
-  box.addEventListener('pointerdown', e => {
-    snd.wake(); const id = at(e); if (!id) return; e.preventDefault(); box.setPointerCapture(e.pointerId); held.set(e.pointerId, { id, y: e.clientY, v: null }); snd.button(); const now = performance.now();
-    if (id === 'rt' || id === 'lt') { if (latch[id]) { delete latch[id]; held.delete(e.pointerId); } else if (lastTap.id === id && now - lastTap.t < 380) { latch[id] = 1; held.delete(e.pointerId); log((id === 'rt' ? 'Gas' : 'Brake') + ' held. Click the trigger again to let go.'); } }
-    lastTap = { id, t: now };
-  });
+  // ---------- input
+  const held = new Map(), latch = {}, keys = {}, out = { rt: 0, lt: 0 }, fpad = { rt: 0, lt: 0, d: 0, rb: false }, KEY = { w: 'rt', arrowup: 'rt', s: 'lt', arrowdown: 'lt', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', ' ': 'rb' };
+  const box = $('pad'), at = e => { const r = box.getBoundingClientRect(); return pad.pick((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); }; let lastTap = { id: '', t: 0 };
+  box.addEventListener('pointerdown', e => { snd.wake(); const id = at(e); if (!id) return; e.preventDefault(); box.setPointerCapture(e.pointerId); held.set(e.pointerId, { id, y: e.clientY, v: null }); snd.button(); const now = performance.now(); if (id === 'rt' || id === 'lt') { if (latch[id]) { delete latch[id]; held.delete(e.pointerId); } else if (lastTap.id === id && now - lastTap.t < 380) { latch[id] = 1; held.delete(e.pointerId); log((id === 'rt' ? 'Gas' : 'Brake') + ' held. Click the trigger again to let go.'); } } lastTap = { id, t: now }; });
   box.addEventListener('pointermove', e => { const h = held.get(e.pointerId); if (h) { const dy = e.clientY - h.y; if (h.v !== null || Math.abs(dy) > 9) h.v = clamp(.5 + dy / 90, 0, 1); } else { const id = at(e); pad.hover(id); box.style.cursor = id ? 'pointer' : 'default'; } });
   for (const n of ['pointerup', 'pointercancel']) box.addEventListener(n, e => held.delete(e.pointerId)); box.addEventListener('pointerleave', () => pad.hover(''));
+  const cams = ['Chase', 'Low side', 'Front', 'Wheel', 'Drone'];
   addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(), t = e.target; if (t.matches?.('input[type=range]') && k.startsWith('arrow')) return; if (t.matches?.('button') && (k === ' ' || k === 'enter')) { if (k === 'enter') return; t.blur(); }
+    if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase(), t = e.target; if (film) { e.preventDefault(); if (!e.repeat) (k === 'l' ? loop() : stopFilm()); return; } if (t.matches?.('input[type=range]') && k.startsWith('arrow')) return; if (t.matches?.('button') && (k === ' ' || k === 'enter')) { if (k === 'enter') return; t.blur(); }
     snd.wake(); if (KEY[k]) { e.preventDefault(); if (!keys[k]) snd.button(); keys[k] = 1; return; } if (e.repeat) return;
-    ({ 1: () => go('board'), 2: () => go('car'), 3: () => go('drive'), e: () => estop(), f: () => freeze(), r: () => { home(); log('Back at the start line.'); }, x: () => $('see').click(), m: () => $('snd').click(), b: () => $('blow').click() })[k]?.();
+    ({ 1: () => go('board'), 2: () => go('car'), 3: () => go('drive'), e: estop, f: freeze, r: () => { home(); log('Back at the start line.'); }, x: () => $('see').click(), m: () => $('snd').click(), b: () => $('blow').click(), p: playFilm, c: nextCam, h: () => document.body.classList.toggle('clean') })[k]?.();
   });
   addEventListener('keyup', e => { delete keys[e.key.toLowerCase()]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; held.clear(); });
+  function nextCam() { if (view !== 'drive') return; camMode = (camMode + 1) % cams.length; snap = true; $('cam').textContent = 'Camera: ' + cams[camMode]; snd.button(); }
   function input(dt) {
+    if (film) { sim.pad = { ...fpad }; fpad.rb = false; out.rt = out.lt = 0; return; }
     const on = { rt: 0, lt: 0, left: 0, right: 0, rb: 0 }, hard = {}; for (const h of held.values()) { on[h.id] = 1; if (h.v !== null) hard[h.id] = h.v; } for (const k in keys) if (KEY[k]) on[KEY[k]] = 1; for (const k in latch) on[k] = 1;
-    for (const k of ['rt', 'lt']) { const w = hard[k] ?? on[k]; out[k] += clamp(w - out[k], -dt * 7, dt * (hard[k] !== undefined ? 9 : 2.8)); }
-    sim.pad = { rt: out.rt, lt: out.lt, d: on.right - on.left, rb: !!on.rb };
-    if (!sim.auto && !sim.frozen && out.rt > .5 && out.rt < .56) log('The real pedals are in charge. Release the gas, then press RB.', 'warn');
+    for (const k of ['rt', 'lt']) { const w = hard[k] ?? on[k]; out[k] += clamp(w - out[k], -dt * 7, dt * (hard[k] !== undefined ? 9 : 2.8)); } sim.pad = { rt: out.rt, lt: out.lt, d: on.right - on.left, rb: !!on.rb }; if (!sim.auto && !sim.frozen && out.rt > .5 && out.rt < .56) log('The real pedals are in charge. Release the gas, then press RB.', 'warn');
   }
 
   // ---------- safety buttons
-  function estop() { sim.estop = !sim.estop; snd.wake(); snd.slam(); shake = 1.4; $('stop').setAttribute('aria-pressed', !sim.estop); $('stopt').textContent = sim.estop ? 'E-stop' : 'Pull to reset'; if (!sim.auto) log(sim.estop ? 'E-stop reset. The relays stay off until you press RB.' : 'E-stop pressed. Relay power is cut.', sim.estop ? '' : 'warn'); }
+  function estop() { sim.estop = !sim.estop; snd.wake(); snd.slam(); shake = 1.4; press($('stop'), !sim.estop); $('stopt').textContent = sim.estop ? 'E-stop' : 'Pull to reset'; if (!sim.auto) log(sim.estop ? 'E-stop reset. The relays stay off until you press RB.' : 'E-stop pressed. Relay power is cut.', sim.estop ? '' : 'warn'); }
   function freeze() { snd.wake(); if (sim.frozen) return; snd.button(); sim.frozen = true; dropped = !sim.coil; thaw = 0; $('wd').hidden = false; $('wdt').textContent = 'ESP32 frozen. Pulses have stopped.'; log(sim.auto ? 'Firmware hung. The last voltages are still on the wires.' : 'Firmware hung while on the real pedals.', 'warn'); }
-  $('stop').onclick = estop; $('freeze').onclick = freeze;
-  $('snd').onclick = e => { snd.wake(); const m = e.currentTarget.getAttribute('aria-pressed') === 'true'; e.currentTarget.setAttribute('aria-pressed', !m); snd.mute(m); };
-  $('see').onclick = e => { see = !see; e.currentTarget.setAttribute('aria-pressed', see); }; $('home').onclick = () => { home(); log('Back at the start line.'); };
+  $('stop').onclick = estop; $('freeze').onclick = freeze; $('snd').onclick = e => { snd.wake(); const m = e.currentTarget.getAttribute('aria-pressed') === 'true'; press(e.currentTarget, !m); snd.mute(m); };
+  const seeSet = v => { car.st.ghost = v ? 1 : 0; press($('see'), v); }; $('see').onclick = () => { snd.whoosh(); seeSet(!car.st.ghost); }; $('home').onclick = () => { home(); log('Back at the start line.'); }; $('cam').onclick = nextCam;
 
   // ---------- views and camera
-  const orb = new OrbitControls(cam, canvas); orb.enableDamping = true; orb.dampingFactor = .07; orb.enablePan = false; orb.rotateSpeed = .7;
-  const TH = .7, HOV = { p: V3(63, 2.75, -56.5), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(.98, TH, 0, 'YXZ')), s: .03 }; let inCar = 0, tw = null, idle = 0, yaw = 0, lift = 0;
-  const local = v => v.clone().applyAxisAngle(V3(0, 1, 0), sim.car.h).add(V3(sim.car.x, 0, sim.car.z));
-  const wide = () => innerWidth / innerHeight, back = () => Math.max(1, 1.45 / wide());
-  const shot = { board: () => ({ p: HOV.p.clone().add(V3(.3, .12, 5.9).multiplyScalar(back()).applyAxisAngle(V3(0, 1, 0), TH)), t: HOV.p.clone().add(V3(0, -.3, 0)), f: 38 }), car: () => ({ p: local(V3(-.86, 1.78, .50).multiplyScalar(back() ** .8)), t: local(V3(.70, .55, -.02)), f: 38 }) };
-  const cp = V3(0, 0, 0), ct = V3(0, 0, 0);
+  const orb = new OrbitControls(cam, canvas); orb.enableDamping = true; orb.dampingFactor = .06; orb.enablePan = false; orb.rotateSpeed = .6; orb.zoomSpeed = .7;
+  const TH = .7, HOV = { p: V3(63, 2.75, -56.5), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(.98, TH, 0, 'YXZ')), s: .03 }; let inCar = 0, inWant = 0, tw = null, idle = 0, yaw = 0, lift = 0, foc = 6;
+  const local = v => v.clone().applyAxisAngle(V3(0, 1, 0), sim.car.h).add(V3(sim.car.x, 0, sim.car.z)), wide = () => innerWidth / innerHeight, back = () => Math.max(1, 1.45 / wide());
+  const shot = { board: () => ({ p: HOV.p.clone().add(V3(.3, .12, 5.9).multiplyScalar(back()).applyAxisAngle(V3(0, 1, 0), TH)), t: HOV.p.clone().add(V3(0, -.3, 0)), f: 38 }), car: () => ({ p: local(V3(3.2, 1.62, .98).multiplyScalar(back() ** .6)), t: local(V3(1.66, .95, .04)), f: 36 }) }, cp = V3(0, 0, 0), ct = V3(0, 0, 0);
   function go(v, now) {
-    if (v === view && !now) return; const was = view; view = v; if (!now) snd.whoosh(); document.body.dataset.view = v; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); pickPart(null); yaw = lift = 0;
-    if (v !== 'board') board.blow(0, 1.6); if (v === 'car') see = true; else if (v === 'drive' && was !== 'drive') see = false; $('see').setAttribute('aria-pressed', see);
-    if (v === 'drive') { orb.enabled = false; tw = { t: 0, d: now ? .001 : 1.7, p: cam.position.clone(), q: orb.target.clone(), f: cam.fov }; }
-    else { const s = shot[v](); orb.enabled = false; tw = { t: 0, d: now ? .001 : 1.9, p: cam.position.clone(), q: was === 'drive' ? ct.clone() : orb.target.clone(), f: cam.fov, to: s }; orb.minDistance = v === 'board' ? 1.1 : .45; orb.maxDistance = v === 'board' ? 9 : 9; orb.maxPolarAngle = v === 'board' ? 2.6 : 1.55; }
+    if (v === view && !now) return; const was = view; view = v; if (!now) snd.whoosh(); document.body.dataset.view = v; document.querySelectorAll('nav button').forEach(b => press(b, b.dataset.v === v)); pickPart(null); yaw = lift = 0; inWant = v === 'board' ? 0 : 1; if (v !== 'board') board.blow(0, 1.6);
+    car.st.open = v === 'car' ? 1 : 0; seeSet(v === 'car'); orb.enabled = false; if (v === 'drive') { camMode = 0; $('cam').textContent = 'Camera: Chase'; tw = { t: 0, d: now ? .001 : 1.9, p: cam.position.clone(), q: orb.target.clone(), f: cam.fov }; }
+    else { tw = { t: 0, d: now ? .001 : 2.1, p: cam.position.clone(), q: was === 'drive' ? ct.clone() : orb.target.clone(), f: cam.fov, to: shot[v]() }; orb.minDistance = v === 'board' ? .55 : .5; orb.maxDistance = 9; orb.maxPolarAngle = v === 'board' ? 2.2 : 1.53; }
   }
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => { snd.wake(); go(b.dataset.v); });
-  let drag = null; canvas.addEventListener('pointerdown', e => { snd.wake(); idle = 0; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: true }; });
-  canvas.addEventListener('pointermove', e => { if (!drag?.on) return; if (view === 'drive') { yaw -= (e.clientX - drag.x) * .006; lift = clamp(lift + (e.clientY - drag.y) * .006, -.25, 1); } drag.x = e.clientX; drag.y = e.clientY; idle = 0; });
-  const rc = new THREE.Raycaster(), m2 = new THREE.Vector2(), glowM = new THREE.LineBasicMaterial({ color: 0xffc765, transparent: true, depthTest: false }), halo = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), glowM); halo.visible = false; halo.renderOrder = 9; board.g.add(halo); let sel = null;
+  let drag = null; canvas.addEventListener('pointerdown', e => { if (film) { stopFilm(); return; } snd.wake(); idle = 0; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: true }; }); canvas.addEventListener('pointermove', e => { if (!drag?.on) return; if (view === 'drive') { yaw -= (e.clientX - drag.x) * .006; lift = clamp(lift + (e.clientY - drag.y) * .006, -.25, 1); } drag.x = e.clientX; drag.y = e.clientY; idle = 0; });
+  const rc = new THREE.Raycaster(), m2 = new THREE.Vector2(), glowM = new THREE.LineBasicMaterial({ color: new THREE.Color(4, 2.2, .8), transparent: true, depthTest: false }), halo = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), glowM); halo.visible = false; halo.renderOrder = 9; board.g.add(halo); let sel = null;
   function pickPart(p) { sel = p; halo.visible = !!p; $('card').hidden = !p; if (p) { $('cr').textContent = p.r + '  ' + p.v; $('cd').textContent = about(p.r); $('cm').textContent = p.p ? 'Part number ' + p.p : ''; snd.button(); } }
   canvas.addEventListener('pointerup', e => { if (!drag) return; const m = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0); drag.on = false; if (m > 5 || view !== 'board') return; rc.setFromCamera(m2.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); const h = rc.intersectObjects(board.parts.map(q => q.o), true)[0]; pickPart(h ? board.byRef[h.object.userData.part] : null); });
-  let again = 0; $('blow').onclick = () => { snd.wake(); board.st.sound = true; const apart = board.st.target > .5 || board.st.explode > .5; if (view !== 'board') go('board'); if (!apart) snd.whoosh(); board.blow(apart ? 0 : 1, apart ? .27 : .7); }; $('ex').oninput = e => { snd.wake(); board.st.sound = true; board.blow(+e.target.value / 100, 3); };
+  $('blow').onclick = () => { snd.wake(); board.st.sound = true; const apart = board.st.target > .5 || board.st.explode > .5; if (view !== 'board') go('board'); if (!apart) snd.whoosh(); board.blow(apart ? 0 : 1, apart ? .27 : .7); }; $('ex').oninput = e => { snd.wake(); board.st.sound = true; board.blow(+e.target.value / 100, 3); };
+
+  // ---------- film
+  let looping = false; const loop = () => { looping = !looping; press($('loop'), looping); }; $('loop').onclick = loop;
+  const fx = { sim, board, car, pad: fpad, home, snap: () => { snap = true; post.fresh = true; }, rb: () => { fpad.rb = true; }, freeze, thaw: () => { sim.frozen = false; slow = 1; $('wd').hidden = true; }, whoosh: snd.whoosh, click: snd.button, boardTo: (v, now) => { inWant = v; if (now) inCar = v; } };
+  function playFilm() { snd.wake(); if (film) return; pickPart(null); fx.thaw(); if (!sim.estop) { sim.estop = true; press($('stop'), false); $('stopt').textContent = 'E-stop'; } document.body.classList.add('film'); board.st.sound = true; orb.enabled = false; tw = null; film = { shots: buildFilm(fx), i: -1, t: 0 }; snd.score(true); nextShot(); }
+  function nextShot() { const f = film, o = f.shots[f.i]; o?.end?.(); f.i++; f.t = 0; if (f.i >= f.shots.length) { if (looping) { f.i = 0; } else { stopFilm(); return; } } const s = f.shots[f.i]; $('cap').classList.remove('on'); s.on?.(); f.cap = s.cap || null; f.said = false; post.fresh = true; f.cut = true; }
+  function stopFilm() { if (!film) return; film.shots[film.i]?.end?.(); film = null; snd.score(false); document.body.classList.remove('film'); $('cap').classList.remove('on'); fx.thaw(); Object.assign(fpad, { rt: 0, lt: 0, d: 0, rb: false }); post.fade = 0; car.st.lights = 1; if (sim.auto) sim.goManual('the film ended'); home(); board.blow(0, 2); inCar = 0; view = ''; go('board', true); post.fresh = true; log('Ready. Press RB to hand the car to the controller.'); }
+  $('film').onclick = playFilm;
 
   // ---------- labels in the car view
-  const LB = $('labels'), svg = $('lines'); const lab = car.labels.map(l => { const d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = l.t; s.textContent = l.s; d.append(b, s); LB.append(d); const ln = document.createElementNS('http://www.w3.org/2000/svg', 'path'); svg.append(ln); return { ...l, d, ln }; }), tv = V3(0, 0, 0);
-  function labels(a) { const W = innerWidth, H = innerHeight, k = clamp(W / 1300, .5, 1), show = a > .02 && W > 640; LB.style.opacity = svg.style.opacity = show ? a : 0; if (!show) return; for (const l of lab) { l.par.localToWorld(tv.copy(l.v)); tv.project(cam); const x = (tv.x + 1) / 2 * W, y = (1 - tv.y) / 2 * H, out = tv.z > 1 || x < -40 || x > W + 40; const w = l.d.offsetWidth, h = l.d.offsetHeight, lx = clamp(x + l.dx * k - (l.dx < 0 ? w : 0), 14, W - w - 166), ly = clamp(y + l.dy * k - h / 2, 74, H - h - 20); l.d.style.transform = `translate(${lx}px,${ly}px)`; l.d.style.visibility = out ? 'hidden' : ''; l.ln.setAttribute('d', out ? '' : `M${x} ${y}L${clamp(x, lx, lx + w)} ${ly + (y > ly + h ? h : y < ly ? 0 : h / 2)}`); } }
+  const LB = $('labels'), svg = $('lines'), lab = car.labels.map(l => { const d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'); b.textContent = l.t; s.textContent = l.s; d.append(b, s); LB.append(d); const ln = document.createElementNS('http://www.w3.org/2000/svg', 'path'), dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('r', 3.5); svg.append(ln, dot); return { ...l, d, ln, dot }; }), tv = V3(0, 0, 0);
+  function labels(a) { const W = innerWidth, H = innerHeight, k = clamp(W / 1400, .5, 1.25), show = a > .02 && W > 640; LB.style.opacity = svg.style.opacity = show ? a : 0; if (!show) return; for (const l of lab) { l.par.localToWorld(tv.copy(l.v)); tv.project(cam); const x = (tv.x + 1) / 2 * W, y = (1 - tv.y) / 2 * H, off = tv.z > 1 || x < -40 || x > W + 40, w = l.d.offsetWidth, h = l.d.offsetHeight, lx = clamp(x + l.dx * k - (l.dx < 0 ? w : 0), y + l.dy * k > H - 350 ? Math.min(370, W * .3) : 24, W - w - 178), ly = clamp(y + l.dy * k - h / 2, 124, lx + w > W - Math.min(450, W * .4) ? H - Math.min(330, W * .3) - h : H - h - 90); l.d.style.transform = `translate(${lx}px,${ly}px)`; l.d.style.visibility = l.dot.style.visibility = off ? 'hidden' : ''; l.dot.setAttribute('cx', x); l.dot.setAttribute('cy', y); l.ln.setAttribute('d', off ? '' : `M${x} ${y}L${clamp(x, lx, lx + w)} ${ly + (y > ly + h ? h : y < ly ? 0 : h / 2)}`); } }
 
   // ---------- readouts
-  const rows = [['Gas', 'gas', 0], ['Brake', 'brake', 2], ['Steering', 'steer', 4]]; $('rows').innerHTML = rows.map(([n, c, i]) => `<div class="r ${c}"><b>${n}</b><i id="src${i}"></i>${[0, 1].map(j => `<div class="ch"><span>${'AB'[j]}</span><u><s id="b${i + j}"></s></u><em id="v${i + j}"></em></div>`).join('')}</div>`).join('');
-  let hud = 0; function readouts() {
-    CH.forEach((c, i) => { $('v' + i).textContent = (sim.ecu[i] / 1000).toFixed(2) + ' V'; $('b' + i).style.transform = `scaleX(${sim.ecu[i] / 4096})`; }); [0, 2, 4].forEach(i => { const on = sim.relay[i >> 1]; $('src' + i).textContent = on ? 'from the controller' : i === 4 ? 'from the real sensor' : 'from the real pedal'; });
-    const m = sim.auto || sim.relay[0]; $('mode').textContent = m ? 'Controller is driving' : 'Real pedals are driving'; $('sig').classList.toggle('auto', !!m); $('kmh').textContent = Math.round(sim.car.v * 3.6); $('blow').textContent = board.st.target > .5 || board.st.explode > .5 ? 'Put it together' : 'Blow it apart'; if (document.activeElement !== $('ex')) $('ex').value = board.st.explode * 100;
+  const rows = [['Gas', 'gas', 0], ['Brake', 'brake', 2], ['Steering', 'steer', 4]]; $('rows').innerHTML = rows.map(([n, c, i]) => `<div class="r ${c}"><b>${n}</b><i id="src${i}"></i>${[0, 1].map(j => `<div class="ch"><span>${'AB'[j]}</span><u><s id="b${i + j}"></s></u><em id="v${i + j}"></em></div>`).join('')}</div>`).join(''); let hud = 0;
+  function readouts() {
+    CH.forEach((c, i) => { $('v' + i).textContent = (sim.ecu[i] / 1000).toFixed(2) + ' V'; $('b' + i).style.transform = `scaleX(${sim.ecu[i] / 4096})`; }); [0, 2, 4].forEach(i => { $('src' + i).textContent = sim.relay[i >> 1] ? 'from the controller' : i === 4 ? 'from the real sensor' : 'from the real pedal'; }); const m = sim.auto || sim.relay[0]; $('mode').textContent = m ? 'Controller is driving' : 'Real pedals are driving'; $('sig').classList.toggle('auto', !!m); $('kmh').textContent = Math.round(sim.car.v * 3.6); $('blow').textContent = board.st.target > .5 || board.st.explode > .5 ? 'Put it together' : 'Blow it apart'; if (document.activeElement !== $('ex')) $('ex').value = board.st.explode * 100;
     if (sim.frozen) { const a = Math.min(sim.kickAge, 999); $('wdn').textContent = Math.min(Math.round(a), 100); $('wdb').style.transform = `scaleX(${clamp(1 - a / 100, 0, 1)})`; }
   }
 
-  // ---------- drawing
-  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), comp = new EffectComposer(renderer, rt); comp.addPass(new RenderPass(scene, cam)); const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .3, .55, 1.05); comp.addPass(bloom); comp.addPass(new OutputPass());
-  let pr = Math.min(devicePixelRatio || 1, 1.75), slowN = 0, fastFrames = 0; const Q = new URLSearchParams(location.search); if (Q.has('pr')) pr = +Q.get('pr');
-  function size() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', size); size();
-  const A = V3(0, 0, 0), B = new THREE.Quaternion(), C = V3(0, 0, 0), ez = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2, Y = V3(0, 1, 0), last = V3(sim.car.x, 0, sim.car.z);
+  // ---------- quality
+  let pr = 1, tier = 2, auto = true; const NM = ['Low', 'Medium', 'High'];
+  function quality(k, a) { tier = k; auto = a; world.quality(k); post.q = { ao: k > 0, dof: k > 0, blur: k > 0, rays: k > 0 }; pr = Q.has('pr') ? +Q.get('pr') : Math.min(devicePixelRatio || 1, [.8, 1, 1.5][k]); $('ql').textContent = 'Quality: ' + (a ? 'Auto' : NM[k]); size(); }
+  $('ql').onclick = () => { snd.button(); auto ? quality(2, false) : tier ? quality(tier - 1, false) : quality(2, true); };
+  function size() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); post.size(Math.max(8, w * pr | 0), Math.max(8, h * pr | 0)); world.mote.material.uniforms.h.value = h * pr; cam.aspect = w / h; cam.updateProjectionMatrix(); } addEventListener('resize', size);
+
+  // ---------- camera
+  const A = V3(0, 0, 0), Bq = new THREE.Quaternion(), C = V3(0, 0, 0), ez = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2, last = V3(sim.car.x, 0, sim.car.z), loc = (f, u, r, o) => { const c = sim.car, k = Math.cos(c.h), s = Math.sin(c.h); return o.set(c.x + k * f + s * r, u, c.z - s * f + k * r); };
   function camera(dt) {
-    const c = sim.car, sp = c.v; const f = 47 + Math.min(sp, 45) * .33, th = c.h + yaw - c.st * .25, d = (6.3 + sp * .035) * Math.max(1, 1.15 / wide()); if (!drag?.on && sp > 2) { yaw *= 1 - Math.min(1, dt * 1.2); lift *= 1 - Math.min(1, dt * 1.2); }
-    A.set(c.x - Math.cos(th) * d, 1.95 + lift * 3.2 + sp * .008, c.z + Math.sin(th) * d); C.set(c.x + Math.cos(c.h) * 2.2, 1.02, c.z - Math.sin(c.h) * 2.2); if (snap) { cp.copy(A); ct.copy(C); } else { cp.lerp(A, 1 - Math.exp(-dt * 7)); cp.x += (c.x - last.x) * .55; cp.z += (c.z - last.z) * .55; ct.lerp(C, 1 - Math.exp(-dt * 14)); ct.x += (c.x - last.x) * .7; ct.z += (c.z - last.z) * .7; }
-    const mx = c.x - last.x, mz = c.z - last.z; if (view === 'car') { cam.position.x += mx; cam.position.z += mz; orb.target.x += mx; orb.target.z += mz; if (tw) { tw.p.x += mx; tw.p.z += mz; tw.q.x += mx; tw.q.z += mz; tw.to.p.x += mx; tw.to.p.z += mz; tw.to.t.x += mx; tw.to.t.z += mz; } } last.set(c.x, 0, c.z); snap = false;
-    if (tw) { tw.t = Math.min(1, tw.t + dt / tw.d); const k = ez(tw.t), p = tw.to ? tw.to.p : cp, t = tw.to ? tw.to.t : ct; cam.position.lerpVectors(tw.p, p, k); cam.position.y += Math.sin(k * Math.PI) * .7; orb.target.lerpVectors(tw.q, t, k); cam.fov = tw.f + ((tw.to ? tw.to.f : f) - tw.f) * k; cam.lookAt(orb.target); if (tw.t === 1) { tw = null; orb.enabled = view !== 'drive'; } }
-    else if (view === 'drive') { cam.position.copy(cp); orb.target.copy(ct); cam.fov += (f - cam.fov) * Math.min(1, dt * 4); if (!still) cam.position.y += (Math.sin(performance.now() * .031) + Math.sin(performance.now() * .047)) * sp * .00012; cam.lookAt(ct); }
-    else { idle += dt; orb.autoRotate = !still && view === 'board' && idle > 6 && !sel; orb.autoRotateSpeed = .5 * Math.min(1, (idle - 6) / 2); orb.update(); }
-    if (shake > 0 && !still) { shake = Math.max(0, shake - dt * 5); cam.rotateZ(Math.sin(shake * 21) * shake * .0022); cam.rotateX(Math.sin(shake * 17) * shake * .0018); } cam.updateProjectionMatrix();
+    const c = sim.car, sp = c.v; let ap = 0, blur = 0, want = foc;
+    if (film) {
+      const s = film.shots[film.i], t = clamp(film.t / s.d, 0, 1), k = s.cam(t); cam.position.copy(k.p); cam.position.y = Math.max(.12, cam.position.y); if (!still) { const n = performance.now() * .001; cam.position.x += Math.sin(n * 1.3) * .004; cam.position.y += Math.sin(n * 1.7) * .004; } cam.fov = k.f; cam.lookAt(k.t); orb.target.copy(k.t); ap = k.ap || 0; blur = k.blur || 0; want = k.fo ? k.fo.distanceTo(cam.position) : 20; if (film.cut) { foc = want; film.cut = false; } post.fade = Math.max(k.fade || 0, film.i === 0 ? clamp(1 - film.t / 1.1, 0, 1) : 0);
+    } else {
+      const f = 45 + Math.min(sp, 45) * .4, th = c.h + yaw - c.st * .3, d = (6.4 + sp * .045) * Math.max(1, 1.15 / wide()); if (!drag?.on && sp > 2) { yaw *= 1 - Math.min(1, dt * 1.2); lift *= 1 - Math.min(1, dt * 1.2); }
+      if (camMode === 0) { A.set(c.x - Math.cos(th) * d, 1.72 + lift * 3.2 + sp * .008, c.z + Math.sin(th) * d); loc(2.6, 1.0, 0, C); } else if (camMode === 1) { loc(-1.6, .5, 3.4, A); loc(1.6, .75, 0, C); } else if (camMode === 2) { loc(5.6, .62, 1.9, A); loc(0, .75, 0, C); } else if (camMode === 3) { loc(-2.7, .42, -1.75, A); loc(3, .6, -.95, C); } else { loc(-7, 9, 0, A); loc(5, 0, 0, C); }
+      if (snap || camMode) { cp.copy(A); ct.copy(C); } else { cp.lerp(A, 1 - Math.exp(-dt * 7)); cp.x += (c.x - last.x) * .55; cp.z += (c.z - last.z) * .55; ct.lerp(C, 1 - Math.exp(-dt * 14)); ct.x += (c.x - last.x) * .7; ct.z += (c.z - last.z) * .7; }
+      const mx = c.x - last.x, mz = c.z - last.z; if (view === 'car') { cam.position.x += mx; cam.position.z += mz; orb.target.x += mx; orb.target.z += mz; if (tw) { tw.p.x += mx; tw.p.z += mz; tw.q.x += mx; tw.q.z += mz; tw.to.p.x += mx; tw.to.p.z += mz; tw.to.t.x += mx; tw.to.t.z += mz; } }
+      if (tw) { tw.t = Math.min(1, tw.t + dt / tw.d); const k = ez(tw.t), p = tw.to ? tw.to.p : cp, t = tw.to ? tw.to.t : ct; cam.position.lerpVectors(tw.p, p, k); cam.position.y += Math.sin(k * Math.PI) * .7; orb.target.lerpVectors(tw.q, t, k); cam.fov = tw.f + ((tw.to ? tw.to.f : f) - tw.f) * k; cam.lookAt(orb.target); if (tw.t === 1) { tw = null; orb.enabled = view !== 'drive'; } }
+      else if (view === 'drive') { cam.position.copy(cp); orb.target.copy(ct); cam.fov += ((camMode ? 42 : f) - cam.fov) * Math.min(1, dt * 4); if (!still) cam.position.y += (Math.sin(performance.now() * .031) + Math.sin(performance.now() * .047)) * sp * .00013; cam.lookAt(ct); }
+      else { idle += dt; orb.autoRotate = !still && view === 'board' && idle > 6 && !sel; orb.autoRotateSpeed = .45 * Math.min(1, (idle - 6) / 2); orb.update(); }
+      if (view === 'board') { const n = A.set(0, 1, 0).applyQuaternion(board.g.quaternion), dir = cam.getWorldDirection(C), den = n.dot(dir), t = den ? n.dot(tv.copy(board.g.position).sub(cam.position)) / den : -1, r0 = cam.position.distanceTo(orb.target); want = t > .1 && t < r0 * 1.8 ? t : r0; ap = r0 < 3 ? .95 : .62; } else if (view === 'car') { want = cam.position.distanceTo(orb.target); ap = .42; } else { want = 7; ap = camMode ? .22 : .06; } blur = view === 'drive' && !tw ? 1 : 0;
+    }
+    last.set(c.x, 0, c.z); snap = false; foc += (want - foc) * (1 - Math.exp(-dt * 7)); post.focus = foc; post.dof += (ap - post.dof) * (film ? 1 : 1 - Math.exp(-dt * 5)); post.blur = still ? 0 : blur * .9;
+    if (shake > 0 && !still) { shake = Math.max(0, shake - dt * 5); cam.rotateZ(Math.sin(shake * 21) * shake * .0022); cam.rotateX(Math.sin(shake * 17) * shake * .0018); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
   function placeBoard(dt) {
-    inCar = clamp(inCar + (view === 'board' ? -1 : 1) * dt / 1.35, 0, 1); const k = ez(inCar); car.slot.updateWorldMatrix(true, false); car.slot.matrixWorld.decompose(A, B, C); const g = board.g, bob = still ? 0 : Math.sin(performance.now() * .0009) * .035;
-    g.position.lerpVectors(HOV.p, A, k); g.position.y += (1 - k) * bob + Math.sin(k * Math.PI) * 1.5; g.quaternion.slerpQuaternions(HOV.q, B, k); if (inCar > 0 && inCar < 1) g.rotateY(Math.sin(k * Math.PI) * .8); g.scale.setScalar(Math.exp(Math.log(HOV.s) + (Math.log(C.x) - Math.log(HOV.s)) * k)); board.shadows(inCar < 1); board.lod(view === 'drive' && inCar === 1);
+    inCar = clamp(inCar + (inWant ? 1 : -1) * dt / 1.6, 0, 1); const k = ez(inCar); car.slot.updateWorldMatrix(true, false); car.slot.matrixWorld.decompose(A, Bq, C); const g = board.g, bob = still ? 0 : Math.sin(performance.now() * .0009) * .035;
+    g.position.lerpVectors(HOV.p, A, k); g.position.y += (1 - k) * bob + Math.sin(k * Math.PI) * 1.9; g.quaternion.slerpQuaternions(HOV.q, Bq, k); if (inCar > 0 && inCar < 1) g.rotateY(Math.sin(k * Math.PI) * 1.1); g.scale.setScalar(Math.exp(Math.log(HOV.s) + (Math.log(C.x) - Math.log(HOV.s)) * k)); board.shadows(inCar < 1); board.lod(inCar === 1 && cam.position.distanceTo(A) > 3.4); g.visible = inCar < 1 || car.opened > .02 || car.ghost > .02;
     if (sel) { halo.position.copy(sel.o.position); halo.rotation.copy(sel.o.rotation); const bx = sel.hb ??= (() => { const o = sel.o, p = o.position.clone(), r = o.rotation.clone(); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); const par = o.parent; par.remove(o); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); par.add(o); o.position.copy(p); o.rotation.copy(r); return { s: b.getSize(V3(0, 0, 0)).addScalar(.9), c: b.getCenter(V3(0, 0, 0)) }; })(); halo.scale.copy(bx.s); halo.position.add(bx.c.clone().applyEuler(sel.o.rotation)); glowM.opacity = .75 + .25 * Math.sin(performance.now() * .006); }
   }
-  let prev = performance.now(), padR = null; const focus = V3(0, 0, 0);
-  function frame(now, forced) {
+  let prev = performance.now(), sprayT = 0, slowN = 0; const focus = V3(0, 0, 0), wp = V3(0, 0, 0), wv = V3(0, 0, 0);
+  function frame(now, forced, draw = true) {
     const real = forced ?? Math.min((now - prev) / 1000, .1); prev = now; if (forced === undefined && document.hidden) return;
-    // time slows down while the watchdog runs out, so people can see it
     let want = 1; if (sim.frozen) { if (sim.kickAge < 112) want = .05; else { want = .3; if (!dropped) { dropped = true; snd.slam(); $('wdt').textContent = 'Watchdog cut the relays. The real pedals are back.'; } thaw += real; if (thaw > 2.4) { sim.frozen = false; $('wd').hidden = true; } } } slow += (want - slow) * Math.min(1, real * (want < slow ? 20 : 4)); const dt = real * slow;
+    if (film) { const f = film; f.t += real; let s = f.shots[f.i]; if (f.t >= s.d) nextShot(); if (film) { s = film.shots[film.i]; s.tick?.(clamp(film.t / s.d, 0, 1)); const r = film.t; if (film.cap && !film.said && r > .45) { film.said = true; $('cap1').textContent = film.cap[0]; $('cap2').textContent = film.cap[1]; $('cap').classList.add('on'); } if (film.said && r > s.d - .5) $('cap').classList.remove('on'); } }
     input(real); sim.step(dt * 1000); sim.drive(dt); const c = sim.car; if (Math.abs(c.x) > 330 || Math.abs(c.z) > 300) { home(); log('Off the course. Back at the start line.'); }
-    car.update(dt, sim, see); placeBoard(real); board.update(Math.max(dt, real * .25), sim, inCar > .99 ? 1.4 : 1); camera(real); world.dome.position.copy(cam.position); snd.drive(c.v, c.thr);
-    if (view === 'board' && !tw) { world.aim(HOV.p, 4.2); } else if (view === 'board' || inCar < .6) { focus.lerpVectors(HOV.p, A.set(c.x, 0, c.z), ez(inCar)); world.aim(focus, 8); } else world.aim(focus.set(c.x, 0, c.z), view === 'car' ? 4.5 : 16);
-    const wf = view === 'board' ? 1.35 : view === 'car' ? .8 : .55; fill.intensity += (wf - fill.intensity) * Math.min(1, real * 3); fill.position.copy(cam.position).add(V3(0, 2, 0)); fill.target.position.copy(orb.target); bloom.strength = view === 'drive' ? .32 : .26;
-    pad.update(real, sim.pad, sim); labels(view === 'car' && !tw && see ? 1 : 0); if ((hud += real) > .05) { hud = 0; readouts(); }
-    renderer.shadowMap.autoUpdate = true; comp.render(real);
-    padR = box.getBoundingClientRect(); if (padR.width > 10) { const y = innerHeight - padR.bottom; pad.cam.aspect = padR.width / padR.height; pad.cam.updateProjectionMatrix(); renderer.setRenderTarget(null); renderer.autoClear = false; renderer.setScissorTest(true); renderer.setViewport(padR.left, y, padR.width, padR.height); renderer.setScissor(padR.left, y, padR.width, padR.height); renderer.clearDepth(); renderer.render(pad.scene, pad.cam); renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.autoClear = true; }
-    // keep it smooth on weaker laptops
-    if (forced === undefined && !Q.has('pr') && !document.hidden) { slowN = real > .03 ? slowN + 1 : Math.max(0, slowN - .35); if (slowN > 45 && pr > .7) { pr = Math.max(.7, pr * .82); slowN = 0; size(); } }
+    car.update(dt, real, sim); car.g.updateMatrixWorld(true); placeBoard(real); board.g.updateMatrixWorld(true); board.update(Math.max(dt, real * .25), sim, inCar > .99 ? 1.35 : 1); camera(real); world.update(dt, cam); snd.drive(film && film.i < 7 ? 0 : c.v, film && film.i < 7 ? 0 : c.thr);
+    sprayT += dt * c.v * 2.1; while (sprayT > 1) { sprayT -= 1; if (c.v > 7 && !film?.still) { car.wheelPos(2 + (Math.random() * 2 | 0), wp); wp.y = .08; wp.x += (Math.random() - .5) * .25; const k = Math.min(1.5, c.v / 22); wv.set(Math.cos(c.h) * c.v * .28 + (Math.random() - .5) * 1.8, .9 + Math.random() * 1.3 * k, -Math.sin(c.h) * c.v * .28 + (Math.random() - .5) * 1.8); world.puff(wp, wv, k * (.6 + Math.random() * .6)); } }
+    const inB = inCar < .6; if (inB) { focus.lerpVectors(HOV.p, A.set(c.x, 0, c.z), ez(inCar)); const near = film ? film.i > 3 : false; near ? world.aim(A.set(c.x, 0, c.z), 9) : world.aim(focus, inCar ? 8 : 4.4); } else world.aim(focus.set(c.x + Math.cos(c.h) * 1.2, 0, c.z - Math.sin(c.h) * 1.2), view === 'car' && !film ? 5 : 17);
+    const wf = inB ? 2.3 : view === 'car' ? 1.5 : .5; fill.intensity += (wf - fill.intensity) * Math.min(1, real * 3); fill.position.copy(cam.position).add(V3(0, 2.4, 0)); fill.target.position.copy(orb.target); post.bloomK = view === 'drive' || film ? .36 : .28; post.flare = view === 'car' && !film ? .7 : 1;
+    pad.update(real, sim.pad, sim); labels(view === 'car' && !tw && !film && car.ghost > .5 ? 1 : 0); if ((hud += real) > .05) { hud = 0; readouts(); } if (!draw) return;
+    renderer.info.reset(); renderer.setViewport(0, 0, innerWidth, innerHeight); if (inCar > 0 || film || cam.position.y < 12) world.mirror(renderer, cam, post.w, post.h); post.render(real, DISC, car.g.matrixWorld);
+    if (!film && !document.body.classList.contains('clean')) { const r = box.getBoundingClientRect(); if (r.width > 10) pad.draw(renderer, r.left, innerHeight - r.bottom, r.width, r.height, Math.max(1, Math.min(2, pr * 1.25))); }
+    if (forced === undefined && auto && !Q.has('pr')) { slowN = real > .027 ? slowN + 1 : Math.max(0, slowN - .4); if (slowN > 55) { slowN = 0; if (pr > 1) { pr = Math.max(1, pr * .82); size(); } else if (tier) quality(tier - 1, true); } }
   }
-  document.body.dataset.view = 'board'; const s0 = shot.board(); cam.position.copy(s0.p); orb.target.copy(s0.t); cam.fov = s0.f; cam.updateProjectionMatrix(); cam.lookAt(s0.t); orb.minDistance = 1.1; orb.maxDistance = 9; orb.enabled = true; view = 'board';
-  frame(performance.now(), .016); $('load').classList.add('gone'); setTimeout(() => $('load')?.remove(), 900); setTimeout(() => board.blow(0, .27), still ? 0 : 900); if (still) board.st.explode = 0;
-  if (Q.has('test')) { self.T = { sim, board, car, cam, orb, go, frame, estop, freeze, keys, pad, renderer, run(s, h = .033) { const r = comp.render; comp.render = () => { }; const n = Math.ceil(s / h); for (let i = 0; i < n; i++) { if (i === n - 1) comp.render = r; frame(performance.now(), h); } comp.render = r; } }; return; }
-  prev = performance.now(); renderer.setAnimationLoop(t => frame(performance.now()));
+  document.body.dataset.view = 'board'; quality(Q.has('q') ? +Q.get('q') : 2, !Q.has('q')); const s0 = shot.board(); cam.position.copy(s0.p); orb.target.copy(s0.t); cam.fov = s0.f; cam.lookAt(s0.t); orb.minDistance = .55; orb.maxDistance = 9; orb.maxPolarAngle = 2.2;
+  frame(performance.now(), .016); $('load').classList.add('gone'); setTimeout(() => $('load')?.remove(), 1300); setTimeout(() => board.blow(0, .27), 900); if (still) board.st.explode = 0;
+  if (Q.has('test')) { self.T = { sim, board, car, cam, orb, go, frame, estop, freeze, keys, pad, renderer, world, post, playFilm, stopFilm, nextCam, scene, fx, get film() { return film; }, run(s, h = .033) { const n = Math.max(1, Math.ceil(s / h)); for (let i = 0; i < n; i++) frame(performance.now(), h, i >= n - 2); } }; return; }
+  prev = performance.now(); renderer.setAnimationLoop(() => frame(performance.now()));
 }
 start().catch(e => { console.error(e); $('loadt').textContent = 'The 3D view could not start: ' + e.message; });

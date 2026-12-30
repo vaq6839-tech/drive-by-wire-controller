@@ -1,17 +1,24 @@
 # Interactive 3D demo
 
-- **Quickest:** open `drive-by-wire-demo-offline.html` in Chrome or Edge. It is one file and needs no internet.
-- **Editable version:** `index.html` plus `js/`. Serve the folder (`python3 -m http.server`) and open it in a browser.
+- **To present:** open `drive-by-wire-demo-offline.html` in Chrome or Edge on a PC with a graphics card. It is one file and needs no internet.
+- **To edit:** `index.html` plus `js/`. Serve the folder (`python3 -m http.server`) and open it in a browser.
 - After editing, rebuild the offline file: `npm i three@0.169.0 esbuild && node build-offline.mjs`
 
 | Key | Action |
 |---|---|
+| P, L | Play the film, loop it (any other key stops it) |
 | W, S | Gas, brake |
 | A, D | Steer |
 | Space | RB: controller takes or gives back control |
 | E, F | E-stop, freeze the ESP32 |
 | 1, 2, 3 | Board, in the car, drive |
-| X, R, M, B | See-through, restart, sound, blow apart |
+| C, X, R | Camera, see-through, restart |
+| B, M, H | Blow apart, sound, hide the panels |
 
-The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car's motion is a simple model, not a measurement of the real car.
-Component models: KiCad libraries (CC-BY-SA 4.0 with the KiCad library exception).
+The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
+
+## Credits
+
+- Car: "Car Concept" by Eric Chadwick (Khronos glTF Sample Assets), from a public-domain model by Unity Fan. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: logos removed, repainted, simplified.
+- Sky (belfast_sunset_puresky), trees, asphalt, grass and barriers: [Poly Haven](https://polyhaven.com), CC0.
+- Circuit part models: KiCad libraries, CC BY-SA 4.0 with the KiCad library exception.
