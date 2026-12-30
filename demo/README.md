@@ -7,6 +7,7 @@
 | Key | Action |
 |---|---|
 | T | Presenter mode: Right or Page Down for the next step, Left or Page Up to go back, Esc to end. Slide clickers work |
+| V | Serial monitor: what the firmware prints, plus a graph of the voltages it reports |
 | K | Run the same freeze twice, without and with the watchdog |
 | P, L | Play the film, loop it (any other key stops it) |
 | W, S | Gas, brake |
@@ -23,6 +24,8 @@ Board and In the car take place in a studio, Drive on the sunset track; both are
 
 **Presenter mode:** the words, scenes and order are in `js/talk.js`. Edit them there, then rebuild the offline file. Click any part of the board to glide in on it; click it again, or press Esc, to glide back.
 
+The serial monitor (`js/serial.js`) is read only. Its lines and timing come from the `Serial` calls in `ControllerReaderPCB.ino`; if you change those, change `print` and `plot` in `js/sim.js` to match.
+
 The board, parts and copper come from `hardware/rev1`. The control rules copy `ControllerReaderPCB`. The car and its motion are illustrations, not the real test car.
 
 ## Credits
@@ -31,4 +34,4 @@ The board, parts and copper come from `hardware/rev1`. The control rules copy `C
 - Sky (belfast_sunset_puresky), trees, asphalt, grass and barriers: [Poly Haven](https://polyhaven.com), CC0.
 - Circuit part models: KiCad libraries, CC BY-SA 4.0 with the KiCad library exception.
 - Sound: synthesised live in `js/sound.js`, no recordings.
-- Type: Inter and Inter Tight, SIL Open Font License 1.1.
+- Type: Inter, Inter Tight and JetBrains Mono, SIL Open Font License 1.1.

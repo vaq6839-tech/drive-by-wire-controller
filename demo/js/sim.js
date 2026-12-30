@@ -25,17 +25,22 @@ export class Sim {
   get kickAge() { return this.t - this.lastKick; }
   get coil() { return this.estop && (this.kickAge < 100 || !this.wdog); }
   log(m, k) { this.emit('log', m, k); }
+  // the firmware's own Serial output, word for word
+  print(s) { this.emit('serial', this.t, s); }
   goManual(why) {
     this.gpio = [0, 0, 0];
-    if (this.auto) this.log('Back on the real pedals: ' + why + '.', 'warn');
+    if (this.auto) {
+      this.log('Back on the real pedals: ' + why + '.', 'warn');
+      this.print('MANUAL: ' + (this.t - this.lastLoop > 80 ? 'firmware stalled' : why === 'relay power was cut' ? 'E-stop or watchdog opened relay power' : 'driver request'));
+    }
     this.auto = false; this.dac = CH.map(c => c.idle);
   }
   engage() {
     const p = this.pad;
     const no = !this.coilSince || this.t - this.coilSince < 20 ? 'the E-stop is open or the watchdog is not running'
       : p.rt > .02 || p.lt > .02 ? 'release both triggers first' : '';
-    if (no) { this.log('Not yet: ' + no + '.', 'warn'); this.emit('refused'); return; }
-    this.dac = CH.map(c => c.idle); this.gpio = [1, 1, 1]; this.auto = true; this.log('Relays switched. The controller has the car.', 'ok');
+    if (no) { this.print('REFUSED: ' + (no === 'release both triggers first' ? no : 'E-stop open or watchdog not running')); this.log('Not yet: ' + no + '.', 'warn'); this.emit('refused'); return; }
+    this.dac = CH.map(c => c.idle); this.gpio = [1, 1, 1]; this.auto = true; this.lastPlot = 0; this.print('AUTONOMOUS'); this.log('Relays switched. The controller has the car.', 'ok');
   }
   loop() {
     if (this.t - this.lastLoop > 80) this.goManual('the firmware had stalled');
@@ -48,6 +53,7 @@ export class Sim {
     if (!this.auto) return;
     const gas = p.lt > .04 ? 0 : p.rt;
     this.dac = [pedal(0, gas), pedal(1, gas), pedal(2, p.lt), pedal(3, p.lt), steer(4, p.d), steer(5, p.d)];
+    if (this.t - this.lastPlot >= 50) { this.lastPlot = this.t; this.emit('plot', this.t, [0, 2, 4, 5].map(i => this.dac[i] / 1000)); }
   }
   step(ms) {
     this.acc += Math.min(ms, 100);
