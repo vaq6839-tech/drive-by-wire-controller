@@ -92,7 +92,7 @@ export async function buildBoard(load, renderer) {
     const q2 = new THREE.BufferGeometry(); q2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q2.setAttribute('len', new THREE.Float32BufferAttribute(len, 1)); q2.setAttribute('sd', new THREE.Float32BufferAttribute(side, 2)); q2.setIndex(ix);
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(color) }, a: { value: 0 }, t: { value: 0 } },
       vertexShader: 'attribute float len;attribute vec2 sd;varying float l;varying vec2 s;void main(){l=len;s=sd;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: 'uniform vec3 c;uniform float a,t;varying float l;varying vec2 s;void main(){float e=1.-smoothstep(.55,1.,abs(s.x)*(1.+s.y));float p=fract(l*.05-t);float k=.62+1.25*exp(-pow((p-.5)*5.,2.));float back=mix(1.,.38,s.y);gl_FragColor=vec4(c*k*a*back*e*1.7,1.);}' });
+      fragmentShader: 'uniform vec3 c;uniform float a,t;varying float l;varying vec2 s;void main(){float e=1.-smoothstep(.55,1.,abs(s.x)*(1.+s.y));float p=fract(l*.05-t);float k=.62+1.25*exp(-25.*(p-.5)*(p-.5));float back=mix(1.,.38,s.y);gl_FragColor=vec4(c*k*a*back*e*1.7,1.);}' });
     const me = new THREE.Mesh(q2, m); me.renderOrder = 3; me.visible = false; g.add(me); flows[id] = { m, me, a: 0, want: 0, sp: 1 };
   };
   ['ACC_A', 'ACC_B', 'BRK_A', 'BRK_B', 'STR_A', 'STR_B'].forEach((n, i) => { const c = COL[sys[i]], K = 'K' + ((i >> 1) + 1); mk('SENS_' + n, r => r === 'J3', c); mk('ECU_' + n, r => r === K, c); mk('DRV_' + n, r => /^R/.test(r), c); mk('DAC_' + n, r => /^U/.test(r), c); });
